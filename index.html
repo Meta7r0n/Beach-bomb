@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>Beach Heist: Seagull Prototype</title>
+    <style>
+        body, html { 
+            margin: 0; 
+            padding: 0; 
+            overflow: hidden; 
+            background-color: #87CEEB; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            touch-action: none; 
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-ui { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            pointer-events: none; 
+            display: flex; 
+            justify-content: space-between; 
+            padding: 15px; 
+            box-sizing: border-box; 
+            z-index: 10;
+        }
+        .panel { 
+            background: rgba(255, 255, 255, 0.9); 
+            padding: 10px 15px; 
+            border-radius: 12px; 
+            font-weight: 900; 
+            font-size: 1.2rem; 
+            box-shadow: 0 6px 12px rgba(0,0,0,0.15); 
+            border: 2px solid #fff;
+        }
+        #score-panel { color: #FF8C00; }
+        #combo-panel { color: #32CD32; font-size: 1rem; margin-top: 5px; }
+        #chaos-panel { color: #ff3333; text-align: right; }
+        #chaos-bar-bg { 
+            width: 150px; 
+            height: 12px; 
+            background: #eee; 
+            border-radius: 6px; 
+            margin-top: 8px; 
+            overflow: hidden; 
+            border: 2px solid #ccc;
+            float: right;
+        }
+        #chaos-fill { 
+            width: 0%; 
+            height: 100%; 
+            background: #ff3333; 
+            transition: width 0.2s, background-color 0.2s; 
+        }
+        #instructions { 
+            position: absolute; 
+            bottom: 25px; 
+            width: 100%; 
+            text-align: center; 
+            pointer-events: none; 
+            z-index: 10;
+        }
+        .inst-text { 
+            background: rgba(0, 0, 0, 0.6); 
+            color: #fff; 
+            padding: 12px 24px; 
+            border-radius: 30px; 
+            display: inline-block; 
+            font-size: 1rem; 
+            font-weight: bold;
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+        #damage-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: red;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+        #safe-zone-pointer {
+            position: absolute;
+            top: 20%;
+            width: 100%;
+            text-align: center;
+            color: white;
+            font-size: 2rem;
+            font-weight: bold;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 8;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="game-ui">
+        <div class="panel" id="score-panel">
+            SCORE: <span id="score-val">0</span>
+            <div id="combo-panel">COMBO: x<span id="combo-val">1</span></div>
+        </div>
+        <div class="panel" id="chaos-panel">
+            CHAOS
+            <div style="clear:both;"></div>
+            <div id="chaos-bar-bg"><div id="chaos-fill"></div></div>
+        </div>
+    </div>
+
+    <div id="safe-zone-pointer">↓ DROP AT GREY ROCK ↓</div>
+
+    <div id="instructions">
+        <div class="inst-text">Hold to Flap Up • Steer with Mouse/Touch • Steal Food • Drop on Grey Rock!</div>
+    </div>
+
+    <div id="damage-overlay"></div>
+
+    <script>
+        // --- GAME STATE ---
+        let score = 0;
+        let combo = 1;
+        let chaos = 0;
+        
+        let carriedItem = null;
+        const items = [];
+        const humans = [];
+        const umbrellas = [];
+
+        // --- INPUT STATE ---
+        let isPointerDown = false;
+        let pointer = { x: 0, y: 0 };
+        
+        // --- THREE.JS SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 50, 150);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        // --- LIGHTING ---
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
+        hemiLight.position.set(0, 50, 0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(50, 80, 20);
+        dirLight.castShadow = true;
+        dirLight.shadow.camera.top = 100;
+        dirLight.shadow.camera.bottom = -100;
+        dirLight.shadow.camera.left = -100;
+        dirLight.shadow.camera.right = 100;
+        dirLight.shadow.camera.near = 0.1;
+        dirLight.shadow.camera.far = 200;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+
+        // --- ENVIRONMENT ---
+        // Sand
+        const sandGeo = new THREE.PlaneGeometry(300, 300);
+        const sandMat = new THREE.MeshLambertMaterial({ color: 0xF4D03F });
+        const sand = new THREE.Mesh(sandGeo, sandMat);
+        sand.rotation.x = -Math.PI / 2;
+        sand.receiveShadow = true;
+        scene.add(sand);
+
+        // Water
+        const waterGeo = new THREE.PlaneGeometry(300, 150);
+        const waterMat = new THREE.MeshLambertMaterial({ color: 0x3498DB, transparent: true, opacity: 0.9 });
+        const water = new THREE.Mesh(waterGeo, waterMat);
+        water.rotation.x = -Math.PI / 2;
+        water.position.set(0, 0.2, 100);
+        water.receiveShadow = true;
+        scene.add(water);
+
+        // Safe Zone (Big Grey Rock)
+        const rockGeo = new THREE.BoxGeometry(25, 15, 25);
+        const rockMat = new THREE.MeshLambertMaterial({ color: 0x7F8C8D });
+        const rock = new THREE.Mesh(rockGeo, rockMat);
+        rock.position.set(0, 7.5, -90);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        scene.add(rock);
+
+        // --- PLAYER (SEAGULL) ---
+        const seagull = new THREE.Group();
+        
+        // Body
+        const bodyGeo = new THREE.ConeGeometry(0.8, 2.5, 8);
+        bodyGeo.rotateX(Math.PI / 2);
+        const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.castShadow = true;
+        seagull.add(body);
+
+        // Wings
+        const wingGeo = new THREE.BoxGeometry(4.5, 0.1, 1.2);
+        const wingMat = new THREE.MeshLambertMaterial({ color: 0xeeeeee });
+        const wings = new THREE.Mesh(wingGeo, wingMat);
+        wings.position.set(0, 0.2, 0);
+        wings.castShadow = true;
+        seagull.add(wings);
+
+        // Beak
+        const beakGeo = new THREE.ConeGeometry(0.2, 0.8, 4);
+        beakGeo.rotateX(Math.PI / 2);
+        const beakMat = new THREE.MeshLambertMaterial({ color: 0xF39C12 });
+        const beak = new THREE.Mesh(beakGeo, beakMat);
+        beak.position.set(0, 0.1, -1.5);
+        beak.castShadow = true;
+        seagull.add(beak);
+
+        seagull.position.set(0, 15, 0);
+        scene.add(seagull);
+
+        // --- PROCEDURAL GENERATION ---
+        
+        // Helper to get random beach position
+        function getRandomBeachPos() {
+            return {
+                x: (Math.random() - 0.5) * 160,
+                z: (Math.random() - 0.5) * 100 - 10
+            };
+        }
+
+        // Umbrellas
+        const umbrellaColors = [0xE74C3C, 0x3498DB, 0x2ECC71, 0x9B59B6];
+        for (let i = 0; i < 15; i++) {
+            const group = new THREE.Group();
+            
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 6), new THREE.MeshLambertMaterial({color: 0xecf0f1}));
+            pole.position.y = 3;
+            pole.castShadow = true;
+            group.add(pole);
+            
+            const color = umbrellaColors[Math.floor(Math.random() * umbrellaColors.length)];
+            const top = new THREE.Mesh(new THREE.ConeGeometry(4, 1.5, 12), new THREE.MeshLambertMaterial({color: color}));
+            top.position.y = 6;
+            top.castShadow = true;
+            group.add(top);
+
+            const pos = getRandomBeachPos();
+            group.position.set(pos.x, 0, pos.z);
+            scene.add(group);
+            umbrellas.push(group);
+        }
+
+        // Humans
+        for (let i = 0; i < 20; i++) {
+            const group = new THREE.Group();
+            
+            const bodyColor = new THREE.Color().setHSL(Math.random(), 0.8, 0.5);
+            const hBody = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 2.5), new THREE.MeshLambertMaterial({color: bodyColor}));
+            hBody.position.y = 1.25;
+            hBody.castShadow = true;
+            group.add(hBody);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.5), new THREE.MeshLambertMaterial({color: 0xFFDCB5}));
+            head.position.y = 3;
+            head.castShadow = true;
+            group.add(head);
+
+            const pos = getRandomBeachPos();
+            group.position.set(pos.x, 0, pos.z);
+            scene.add(group);
+            
+            humans.push({
+                mesh: group,
+                head: head,
+                baseY: 0,
+                alertTimer: 0
+            });
+        }
+
+        // Items (Food & Accessories)
+        const itemTypes = [
+            { name: 'fries', color: 0xF1C40F, geo: new THREE.BoxGeometry(0.6, 0.8, 0.6), pts: 10 },
+            { name: 'burger', color: 0xD35400, geo: new THREE.CylinderGeometry(0.5, 0.5, 0.6, 8), pts: 10 },
+            { name: 'hat', color: 0x8E44AD, geo: new THREE.ConeGeometry(0.6, 0.6, 8), pts: 5 }
+        ];
+
+        for (let i = 0; i < 25; i++) {
+            const type = itemTypes[Math.floor(Math.random() * itemTypes.length)];
+            const mesh = new THREE.Mesh(type.geo, new THREE.MeshLambertMaterial({color: type.color}));
+            const pos = getRandomBeachPos();
+            mesh.position.set(pos.x, 0.4, pos.z);
+            mesh.castShadow = true;
+            scene.add(mesh);
+            
+            items.push({
+                mesh: mesh,
+                type: type,
+                active: true,
+                points: type.pts
+            });
+        }
+
+        // --- INPUT HANDLING ---
+        function updatePointer(e) {
+            let clientX = e.clientX || (e.touches && e.touches[0].clientX);
+            let clientY = e.clientY || (e.touches && e.touches[0].clientY);
+            
+            if (clientX !== undefined) {
+                pointer.x = (clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            }
+        }
+
+        window.addEventListener('pointerdown', (e) => { 
+            isPointerDown = true; 
+            updatePointer(e); 
+        });
+        window.addEventListener('pointerup', () => { 
+            isPointerDown = false; 
+        });
+        window.addEventListener('pointermove', updatePointer);
+        
+        // Touch specific to prevent issues
+        window.addEventListener('touchstart', (e) => {
+            isPointerDown = true;
+            updatePointer(e);
+        }, {passive: false});
+        window.addEventListener('touchend', () => {
+            isPointerDown = false;
+        });
+        window.addEventListener('touchmove', updatePointer, {passive: false});
+
+        // Resize handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- GAME LOOP & LOGIC ---
+        const uiScore = document.getElementById('score-val');
+        const uiCombo = document.getElementById('combo-val');
+        const uiChaosFill = document.getElementById('chaos-fill');
+        const dmgOverlay = document.getElementById('damage-overlay');
+        const safeZonePointer = document.getElementById('safe-zone-pointer');
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = Date.now();
+            const delta = clock.getDelta();
+
+            // 1. BIRD MOVEMENT
+            // Forward movement
+            const speed = 0.5;
+            seagull.translateZ(-speed);
+
+            // Steering (Y-axis rotation)
+            seagull.rotation.y -= pointer.x * 0.06;
+
+            // Pitch & Altitude
+            if (isPointerDown) {
+                seagull.position.y += 0.3;
+                seagull.rotation.x = -0.3; // Pitch up
+                // Flapping animation
+                wings.rotation.z = Math.sin(time * 0.02) * 0.6;
+            } else {
+                seagull.position.y -= 0.15; // Gravity/Glide
+                seagull.rotation.x = 0.15; // Pitch down
+                // Glide static wings
+                wings.rotation.z = 0;
+            }
+
+            // Banking (Z-axis rotation based on turning)
+            seagull.rotation.z = -pointer.x * 0.5;
+
+            // Boundaries & Clamping
+            if (seagull.position.y < 1.5) seagull.position.y = 1.5; // Ground collision
+            if (seagull.position.y > 40) seagull.position.y = 40;   // Sky ceiling
+
+            const limitX = 120, limitZ = 120;
+            if (seagull.position.x > limitX) seagull.position.x = limitX;
+            if (seagull.position.x < -limitX) seagull.position.x = -limitX;
+            if (seagull.position.z > limitZ) seagull.position.z = limitZ;
+            if (seagull.position.z < -limitZ) seagull.position.z = -limitZ;
+
+            // 2. CAMERA FOLLOW
+            const idealOffset = new THREE.Vector3(0, 7, 22);
+            idealOffset.applyQuaternion(seagull.quaternion);
+            idealOffset.add(seagull.position);
+            
+            // Smoother camera lerp
+            camera.position.lerp(idealOffset, 0.08);
+            
+            // Look slightly ahead of the bird
+            const lookTarget = new THREE.Vector3(0, 0, -10);
+            lookTarget.applyQuaternion(seagull.quaternion);
+            lookTarget.add(seagull.position);
+            camera.lookAt(lookTarget);
+
+            // 3. ENVIRONMENTAL ANIMATION
+            water.position.y = 0.2 + Math.sin(time * 0.002) * 0.4;
+
+            // 4. CHAOS SYSTEM DECAY
+            if (chaos > 0) {
+                chaos -= 0.03;
+                if (chaos < 0) chaos = 0;
+            }
+            uiChaosFill.style.width = chaos + '%';
+            if (chaos > 75) uiChaosFill.style.backgroundColor = '#8b0000';
+            else uiChaosFill.style.backgroundColor = '#ff3333';
+
+            // 5. ITEM INTERACTION (STEAL)
+            if (!carriedItem) {
+                safeZonePointer.style.opacity = '0';
+                for (let i = 0; i < items.length; i++) {
+                    let item = items[i];
+                    if (!item.active) continue;
+                    
+                    if (seagull.position.distanceTo(item.mesh.position) < 4.5) {
+                        // Swoop Steal!
+                        carriedItem = item;
+                        item.active = false;
+                        seagull.add(item.mesh); // Attach to bird
+                        item.mesh.position.set(0, -0.8, -1.5); // Hold in beak area
+                        item.mesh.rotation.set(0,0,0);
+                        
+                        // Spike chaos
+                        chaos += 25;
+                        if (chaos > 100) chaos = 100;
+                        break;
+                    }
+                }
+            } else {
+                safeZonePointer.style.opacity = '1';
+                
+                // 6. SAFE ZONE DROP OFF
+                if (seagull.position.distanceTo(rock.position) < 25) {
+                    // Earn Points
+                    score += carriedItem.points * combo;
+                    combo++;
+                    uiScore.innerText = score;
+                    uiCombo.innerText = combo;
+
+                    // UI Feedback
+                    document.getElementById('score-panel').style.transform = 'scale(1.2)';
+                    setTimeout(() => document.getElementById('score-panel').style.transform = 'scale(1)', 200);
+
+                    // Remove from bird
+                    seagull.remove(carriedItem.mesh);
+                    
+                    // Respawn item somewhere new
+                    const pos = getRandomBeachPos();
+                    carriedItem.mesh.position.set(pos.x, 0.4, pos.z);
+                    scene.add(carriedItem.mesh);
+                    carriedItem.active = true;
+                    carriedItem = null;
+                }
+            }
+
+            // 7. HUMAN AI & COLLISION
+            humans.forEach(h => {
+                let dist = seagull.position.distanceTo(h.mesh.position);
+                let detectionRadius = 12 + (chaos * 0.15); // Chaos increases detection
+                
+                if (dist < 4.5) { 
+                    // BUSTED! Collided with human
+                    if (carriedItem) {
+                        // Drop item
+                        seagull.remove(carriedItem.mesh);
+                        carriedItem.mesh.position.copy(h.mesh.position);
+                        carriedItem.mesh.position.y = 0.4;
+                        scene.add(carriedItem.mesh);
+                        carriedItem.active = true;
+                        carriedItem = null;
+                        
+                        // Reset Combo
+                        combo = 1;
+                        uiCombo.innerText = combo;
+
+                        // Damage Effect
+                        dmgOverlay.style.opacity = 0.5;
+                        setTimeout(() => dmgOverlay.style.opacity = 0, 200);
+                        
+                        // Push bird up slightly
+                        seagull.position.y += 5;
+                    }
+                    h.mesh.position.y = 0; // Reset jump
+                } 
+                else if (dist < detectionRadius) {
+                    // Alert State
+                    h.head.material.color.setHex(0xff3333); // Red angry face
+                    // Comedic jumping panic
+                    h.mesh.position.y = Math.abs(Math.sin(time * 0.015)) * 2;
+                    // Look at bird
+                    h.mesh.lookAt(seagull.position.x, h.mesh.position.y, seagull.position.z);
+                } 
+                else {
+                    // Idle State
+                    h.head.material.color.setHex(0xFFDCB5); // Normal face
+                    h.mesh.position.y = 0;
+                }
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        // Start Game
+        animate();
+
+    </script>
+</body>
+</html>
