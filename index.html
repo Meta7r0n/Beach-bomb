@@ -218,7 +218,7 @@
         // --- THREE.JS SETUP ---
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(PAL.horizon);
-        scene.fog = new THREE.Fog(PAL.horizon, 90, 340);
+        scene.fog = new THREE.Fog(PAL.horizon, 120, 480);
 
         const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1200);
 
@@ -279,9 +279,11 @@
         // --- SKY DOME (vertex-gradient, unlit, unfogged) ---
         const skyGeo = new THREE.SphereGeometry(500, 24, 16);
         paint(skyGeo, (c, x, y) => {
-            const t = Math.min(1, Math.max(0, (y / 500 + 0.2) / 1.2));
-            if (t < 0.4) c.copy(lerpColor(PAL.horizon, PAL.skyMid, t / 0.4));
-            else c.copy(lerpColor(PAL.skyMid, PAL.skyTop, (t - 0.4) / 0.6));
+            // Anchored so eye level is exactly the fog colour — otherwise the dome
+            // reads bluer than the fogged sea and leaves a hard seam at the horizon.
+            const t = Math.min(1, Math.max(0, y / 500));
+            if (t < 0.35) c.copy(lerpColor(PAL.horizon, PAL.skyMid, t / 0.35));
+            else c.copy(lerpColor(PAL.skyMid, PAL.skyTop, (t - 0.35) / 0.65));
         });
         const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({
             vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false
@@ -294,23 +296,34 @@
         hemiLight.position.set(0, 60, 0);
         scene.add(hemiLight);
 
+        // The sun's shadow frustum tracks the bird (see the game loop) rather than
+        // spanning the whole beach — on a world this wide a fixed frustum would spend
+        // most of its shadow map on sand nobody is looking at.
+        const SUN_OFFSET = new THREE.Vector3(60, 90, 30);
         const dirLight = new THREE.DirectionalLight(0xFFF0D2, 0.85);
-        dirLight.position.set(60, 90, 30);
+        dirLight.position.copy(SUN_OFFSET);
         dirLight.castShadow = true;
-        dirLight.shadow.camera.top = 120;
-        dirLight.shadow.camera.bottom = -120;
-        dirLight.shadow.camera.left = -120;
-        dirLight.shadow.camera.right = 120;
+        dirLight.shadow.camera.top = 100;
+        dirLight.shadow.camera.bottom = -100;
+        dirLight.shadow.camera.left = -100;
+        dirLight.shadow.camera.right = 100;
         dirLight.shadow.camera.near = 0.1;
-        dirLight.shadow.camera.far = 260;
+        dirLight.shadow.camera.far = 300;
         dirLight.shadow.mapSize.width = 2048;
         dirLight.shadow.mapSize.height = 2048;
         dirLight.shadow.bias = -0.0009;
         scene.add(dirLight);
+        scene.add(dirLight.target);   // must be in the scene for its transform to update
 
         // --- TERRAIN ---
-        // Single height field everything else is placed against.
-        function terrainHeight(x, z) {
+        // Single height field everything else is placed against. Sampling on a
+        // 1/WORLD_SCALE grid stretches the dunes, shoreline and headlands along with
+        // the play area, so widening the world grows the beach instead of just
+        // moving the walls further out.
+        const WORLD_SCALE = 1.5;
+
+        function terrainHeight(worldX, worldZ) {
+            const x = worldX / WORLD_SCALE, z = worldZ / WORLD_SCALE;
             let h = Math.sin(x * 0.045) * Math.cos(z * 0.038) * 1.15;
             h += Math.sin(x * 0.11 + 2.3) * 0.4;
             h += Math.cos(z * 0.13 - 1.1) * 0.35;
@@ -320,14 +333,18 @@
             h += Math.sin(x * 0.018 + 0.6) * Math.cos(z * 0.021 - 0.4) * 2.4;  // long dune rolls
             h += smoothstep(-40, -150, z) * 9;          // dunes rising behind the beach
             h += smoothstep(70, 150, Math.abs(x)) * 7;  // headlands to either side
-            // Soft berm: keeps the dry beach above the waterline so dune dips
-            // never pool into stray puddles of sea.
-            const berm = 1.5 * (1 - smoothstep(-6, 26, z));
-            if (h < berm) h = berm - (berm - h) * 0.18;
+            // Soft berm: keeps the dry beach above the waterline so dune dips never
+            // pool into stray puddles of sea. It has to fade out completely going
+            // seaward — applied at full strength everywhere it would also crush the
+            // real depth of the ocean floor up to about -2, which is what the deep
+            // water check keys off.
+            const bermStrength = 1 - smoothstep(-6, 26, z);
+            const berm = 1.5 * bermStrength;
+            if (h < berm) h = berm - (berm - h) * (1 - 0.82 * bermStrength);
             return h;
         }
 
-        const sandGeo = new THREE.PlaneGeometry(400, 400, 72, 72);
+        const sandGeo = new THREE.PlaneGeometry(600, 600, 86, 86);
         {
             const pos = sandGeo.attributes.position;
             for (let i = 0; i < pos.count; i++) {
@@ -356,11 +373,11 @@
         const WATER_LEVEL = 0;
         // Deliberately far larger than the fog reach, so the plane's own edge is
         // never visible as a seam against the horizon.
-        const WATER_Z = 330;
-        const waterGeo = new THREE.PlaneGeometry(1600, 1000, 48, 30);
+        const WATER_Z = 495;
+        const waterGeo = new THREE.PlaneGeometry(2400, 1500, 54, 34);
         paint(waterGeo, (c, x, y) => {
             const worldZ = -y + WATER_Z;
-            c.copy(lerpColor(PAL.seaShallow, PAL.seaDeep, smoothstep(10, 190, worldZ)));
+            c.copy(lerpColor(PAL.seaShallow, PAL.seaDeep, smoothstep(15, 285, worldZ)));
         });
         const water = new THREE.Mesh(waterGeo, new THREE.MeshLambertMaterial({
             vertexColors: true, transparent: true, opacity: 0.88
@@ -374,11 +391,11 @@
         // Finds where the terrain crosses the waterline for a given x, so the foam
         // can follow the actual curve of the shore instead of sitting on a straight line.
         function shorelineZ(x) {
-            let prev = terrainHeight(x, -20);
-            for (let z = -18; z <= 200; z += 2) {
+            let prev = terrainHeight(x, -30);
+            for (let z = -27; z <= 300; z += 3) {
                 const h = terrainHeight(x, z);
                 if (prev > 0 && h <= 0) {
-                    let lo = z - 2, hi = z;
+                    let lo = z - 3, hi = z;
                     for (let i = 0; i < 16; i++) {
                         const mid = (lo + hi) / 2;
                         if (terrainHeight(x, mid) > 0) lo = mid; else hi = mid;
@@ -396,8 +413,8 @@
             let prevX = null, prevZ = null;
             // Wobbles the seaward edge so the band scallops like surf instead of
             // tracing a clean parallel curve.
-            const swell = x => outset * (0.55 + 0.7 * Math.abs(Math.sin(x * 0.13)));
-            for (let x = -230; x <= 230; x += 5) {
+            const swell = x => outset * (0.55 + 0.7 * Math.abs(Math.sin(x * 0.087)));
+            for (let x = -345; x <= 345; x += 7) {
                 const z = shorelineZ(x);
                 if (z !== null && prevZ !== null) {
                     const aIn = [prevX, 0, prevZ - inset], aOut = [prevX, 0, prevZ + swell(prevX)];
@@ -415,10 +432,10 @@
 
         // Two overlapping bands fake a soft gradient without needing per-vertex alpha.
         const foam = new THREE.Group();
-        const foamInner = new THREE.Mesh(buildFoamGeometry(2.5, 5), new THREE.MeshBasicMaterial({
+        const foamInner = new THREE.Mesh(buildFoamGeometry(3.7, 7.5), new THREE.MeshBasicMaterial({
             color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false
         }));
-        const foamOuter = new THREE.Mesh(buildFoamGeometry(6, 14), new THREE.MeshBasicMaterial({
+        const foamOuter = new THREE.Mesh(buildFoamGeometry(9, 21), new THREE.MeshBasicMaterial({
             color: 0xffffff, transparent: true, opacity: 0.13, depthWrite: false
         }));
         foam.add(foamOuter, foamInner);
@@ -443,7 +460,7 @@
 
         // --- SAFE ZONE (NEST ROCK) ---
         const rock = new THREE.Group();
-        const rockBaseY = terrainHeight(0, -90);
+        const rockBaseY = terrainHeight(0, -135);
         {
             // Flatten the summit into a plateau so the nest has somewhere to sit.
             const PLATEAU = 14;
@@ -487,17 +504,17 @@
                 rock.add(egg);
             }
         }
-        rock.position.set(0, rockBaseY, -90);
+        rock.position.set(0, rockBaseY, -135);
         scene.add(rock);
         // Gameplay reference point: the nest itself, not the group origin.
-        const rockTarget = new THREE.Vector3(0, rockBaseY + 8, -90);
+        const rockTarget = new THREE.Vector3(0, rockBaseY + 8, -135);
 
         // --- DISTANT HEADLANDS ---
         for (let i = 0; i < 9; i++) {
             const a = -Math.PI * 0.15 + (i / 8) * Math.PI * 1.3;
-            const r = 235 + Math.random() * 45;
+            const r = 350 + Math.random() * 70;
             const hill = makeRock(22 + Math.random() * 18, 0, 0.55);
-            hill.position.set(Math.cos(a) * r, -4, Math.sin(a) * r - 60);
+            hill.position.set(Math.cos(a) * r, -4, Math.sin(a) * r - 90);
             hill.castShadow = false;
             hill.receiveShadow = false;
             scene.add(hill);
@@ -515,7 +532,7 @@
                 puff.scale.y = 0.55;
                 cloud.add(puff);
             }
-            const a = Math.random() * Math.PI * 2, r = 90 + Math.random() * 180;
+            const a = Math.random() * Math.PI * 2, r = 135 + Math.random() * 270;
             cloud.position.set(Math.cos(a) * r, 62 + Math.random() * 34, Math.sin(a) * r);
             scene.add(cloud);
         }
@@ -635,7 +652,7 @@
             scene.add(b.group);
             flock.push({
                 bird: b,
-                radius: 70 + Math.random() * 110,
+                radius: 105 + Math.random() * 165,
                 height: 34 + Math.random() * 26,
                 angle: Math.random() * Math.PI * 2,
                 speed: 0.0016 + Math.random() * 0.0016,
@@ -645,21 +662,58 @@
 
         // --- PROCEDURAL GENERATION ---
 
-        // Helper to get random beach position (kept clear of the sea and the nest rock)
+        // Where lifeguard towers stand. Declared up here so their footprints are
+        // reserved before any scenery gets placed around them.
+        const TOWER_SPOTS = [{ x: -95, z: -35 }, { x: 10, z: -70 }, { x: 105, z: -22 }];
+
+        // Default spawn area for beach clutter.
+        const BEACH_BOUNDS = { x: 240, z0: -10, zLen: 108 };
+
+        // Every static prop registers its footprint, so later props can reject spots
+        // that would crowd something already down. This is what keeps the beach from
+        // looking like a jumble sale as the prop count grows.
+        const placedProps = [];
+
+        function spotIsClear(x, z, radius) {
+            if (Math.hypot(x - rockTarget.x, z - rockTarget.z) < 40) return false;
+            for (let i = 0; i < placedProps.length; i++) {
+                const p = placedProps[i];
+                if (Math.hypot(x - p.x, z - p.z) < radius + p.r) return false;
+            }
+            return true;
+        }
+
+        function claimBeachSpot(radius, bounds) {
+            const b = bounds || BEACH_BOUNDS;
+            let x, z;
+            for (let attempt = 0; attempt < 60; attempt++) {
+                x = (Math.random() - 0.5) * b.x;
+                z = b.z0 - Math.random() * b.zLen;
+                if (spotIsClear(x, z, radius)) break;
+            }
+            // If the beach is genuinely full, place it anyway rather than dropping it.
+            placedProps.push({ x, z, r: radius });
+            return { x, z };
+        }
+
+        TOWER_SPOTS.forEach(spot => placedProps.push({ x: spot.x, z: spot.z, r: 14 }));
+
+        // Loose spot used for item respawns during play — no registration, since
+        // items are re-placed constantly and would grow the footprint list forever.
         function getRandomBeachPos() {
             let x, z, tries = 0;
             do {
-                x = (Math.random() - 0.5) * 150;
-                z = -8 - Math.random() * 68;
+                x = (Math.random() - 0.5) * BEACH_BOUNDS.x;
+                z = BEACH_BOUNDS.z0 - Math.random() * BEACH_BOUNDS.zLen;
                 tries++;
-            } while (tries < 12 && Math.hypot(x, z + 90) < 24);
+            } while (tries < 12 && Math.hypot(x - rockTarget.x, z - rockTarget.z) < 36);
             return { x, z };
         }
 
         // Umbrellas — drooping lathe canopy with vertex-coloured stripes.
         const umbrellaColors = [0xE74C3C, 0x3498DB, 0x2ECC71, 0x9B59B6, 0xF39C12];
         const poleMat = new THREE.MeshLambertMaterial({ color: 0xECF0F1 });
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < 24; i++) {
             const group = new THREE.Group();
 
             const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 6.4, 8), poleMat);
@@ -695,7 +749,7 @@
             finial.position.y = 7.05;
             group.add(finial);
 
-            const pos = getRandomBeachPos();
+            const pos = claimBeachSpot(7);
             group.position.set(pos.x, terrainHeight(pos.x, pos.z), pos.z);
             group.rotation.y = Math.random() * Math.PI;
             scene.add(group);
@@ -703,7 +757,7 @@
         }
 
         // Beach towels — flat striped planes hugging the sand.
-        for (let i = 0; i < 18; i++) {
+        for (let i = 0; i < 26; i++) {
             const towelGeo = new THREE.PlaneGeometry(3.6, 2.4, 5, 1);
             const t1 = new THREE.Color().setHSL(Math.random(), 0.65, 0.55);
             const t2 = t1.clone().offsetHSL(0.08, 0, 0.22);
@@ -713,7 +767,7 @@
             }));
             towel.rotation.x = -Math.PI / 2;
             towel.rotation.z = Math.random() * Math.PI;
-            const pos = getRandomBeachPos();
+            const pos = claimBeachSpot(3.5);
             towel.position.set(pos.x, terrainHeight(pos.x, pos.z) + 0.05, pos.z);
             towel.receiveShadow = true;
             scene.add(towel);
@@ -780,21 +834,19 @@
             return g;
         }
 
-        for (let i = 0; i < 11; i++) {
+        for (let i = 0; i < 20; i++) {
             const palm = makePalm();
-            const x = (Math.random() - 0.5) * 190;
-            const z = -70 - Math.random() * 55;
+            const { x, z } = claimBeachSpot(7, { x: 290, z0: -100, zLen: 90 });
             palm.position.set(x, terrainHeight(x, z), z);
             palm.rotation.y = Math.random() * Math.PI * 2;
             scene.add(palm);
         }
 
         // Scattered shoreline boulders
-        for (let i = 0; i < 22; i++) {
+        for (let i = 0; i < 34; i++) {
             const r = 0.8 + Math.random() * 2.4;
             const b = makeRock(r, 0, 0.7 + Math.random() * 0.4);
-            const x = (Math.random() - 0.5) * 260;
-            const z = -110 + Math.random() * 150;
+            const { x, z } = claimBeachSpot(3.5, { x: 440, z0: 60, zLen: 260 });
             b.position.set(x, terrainHeight(x, z) + r * 0.25, z);
             b.rotation.y = Math.random() * Math.PI;
             scene.add(b);
@@ -881,7 +933,7 @@
             return new THREE.Color().setHSL(0.08 + Math.random() * 0.05, 0.45, 0.12 + Math.random() * 0.35);
         }
 
-        for (let i = 0; i < 20; i++) {
+        for (let i = 0; i < 28; i++) {
             const skin = new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]);
             const person = buildPerson({
                 skin,
@@ -889,7 +941,7 @@
                 hairColor: randomHairColor()
             });
 
-            const pos = getRandomBeachPos();
+            const pos = claimBeachSpot(3);
             const baseY = terrainHeight(pos.x, pos.z);
             person.group.position.set(pos.x, baseY, pos.z);
             person.group.rotation.y = Math.random() * Math.PI * 2;
@@ -1184,10 +1236,10 @@
             { name: 'soda',     build: buildSoda,     pts: 5,  y: 0.55 }
         ];
 
-        for (let i = 0; i < 28; i++) {
+        for (let i = 0; i < 36; i++) {
             const type = itemTypes[Math.floor(Math.random() * itemTypes.length)];
             const mesh = type.build();
-            const pos = getRandomBeachPos();
+            const pos = claimBeachSpot(3);
             mesh.position.set(pos.x, terrainHeight(pos.x, pos.z) + type.y, pos.z);
             scene.add(mesh);
 
@@ -1205,106 +1257,8 @@
             item.mesh.rotation.set(0, 0, 0);
         }
 
-        // --- HAZARD: WIND GUSTS ---
-        // Slow-drifting swirls that shove the bird off course. Visible from a
-        // distance so they can be flown around rather than sprung as a surprise.
-        const gusts = [];
-        const GUST_COUNT = 3;
-
-        function buildGustMesh(radius) {
-            const g = new THREE.Group();
-            const arcMat = new THREE.MeshLambertMaterial({
-                color: 0xEAF6FF, transparent: true, opacity: 0.44,
-                side: THREE.DoubleSide, depthWrite: false
-            });
-            const speckMat = new THREE.MeshLambertMaterial({
-                color: 0xE0C48C, transparent: true, opacity: 0.7, depthWrite: false
-            });
-            for (let i = 0; i < 3; i++) {
-                const arc = new THREE.Mesh(
-                    new THREE.TorusGeometry(radius * (0.55 + i * 0.22), 0.45 + i * 0.12, 5, 16, Math.PI * 1.4),
-                    arcMat
-                );
-                arc.rotation.x = Math.PI / 2;
-                arc.position.y = 3 + i * 4;
-                arc.userData.spin = 0.7 + i * 0.35;
-                g.add(arc);
-            }
-            for (let i = 0; i < 10; i++) {
-                const speck = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 0), speckMat);
-                const a = Math.random() * Math.PI * 2;
-                const r = radius * (0.3 + Math.random() * 0.7);
-                speck.position.set(Math.cos(a) * r, 1 + Math.random() * 12, Math.sin(a) * r);
-                speck.userData.spin = 1.2 + Math.random();
-                g.add(speck);
-            }
-            g.userData.mats = [arcMat, speckMat];
-            return g;
-        }
-
-        function spawnGust(gust) {
-            const angle = Math.random() * Math.PI * 2;
-            gust.pos.set((Math.random() - 0.5) * 190, 0, -80 + Math.random() * 130);
-            gust.dir.set(Math.cos(angle), 0, Math.sin(angle));
-            gust.strength = 6 + Math.random() * 4;   // units per second at the core
-            gust.life = 0;
-            gust.maxLife = 16 + Math.random() * 10;
-        }
-
-        for (let i = 0; i < GUST_COUNT; i++) {
-            const radius = 15 + Math.random() * 7;
-            const gust = {
-                mesh: buildGustMesh(radius),
-                pos: new THREE.Vector3(),
-                dir: new THREE.Vector3(),
-                radius, strength: 0, life: 0, maxLife: 1, fade: 0
-            };
-            spawnGust(gust);
-            gust.life = Math.random() * gust.maxLife * 0.6;
-            scene.add(gust.mesh);
-            gusts.push(gust);
-        }
-
-        function updateGusts(dt, time) {
-            gusts.forEach(gust => {
-                gust.life += dt;
-                if (gust.life > gust.maxLife) spawnGust(gust);
-
-                // Gusts drift along their own direction, at a fraction of their push.
-                gust.pos.addScaledVector(gust.dir, gust.strength * 0.35 * dt);
-                if (Math.abs(gust.pos.x) > 150 || gust.pos.z < -130 || gust.pos.z > 110) spawnGust(gust);
-
-                // Fade in and out so they never pop into existence on top of the player.
-                gust.fade = Math.min(
-                    smoothstep(0, 2.5, gust.life),
-                    smoothstep(gust.maxLife, gust.maxLife - 2.5, gust.life)
-                );
-
-                gust.mesh.position.set(gust.pos.x, terrainHeight(gust.pos.x, gust.pos.z), gust.pos.z);
-                gust.mesh.children.forEach(child => {
-                    child.rotation.y = (child.rotation.y || 0) + child.userData.spin * dt;
-                });
-                gust.mesh.userData.mats[0].opacity = 0.44 * gust.fade;
-                gust.mesh.userData.mats[1].opacity = 0.7 * gust.fade;
-            });
-        }
-
-        const windVec = new THREE.Vector3();
-        function windAt(pos) {
-            windVec.set(0, 0, 0);
-            gusts.forEach(gust => {
-                const dx = pos.x - gust.pos.x, dz = pos.z - gust.pos.z;
-                const d = Math.hypot(dx, dz);
-                if (d >= gust.radius) return;
-                const falloff = (1 - d / gust.radius) * gust.fade;
-                windVec.addScaledVector(gust.dir, gust.strength * falloff);
-            });
-            return windVec;
-        }
-
         // --- HAZARD: LIFEGUARDS ---
         const lifeguards = [];
-        const TOWER_SPOTS = [{ x: -58, z: -20 }, { x: 24, z: -46 }, { x: 86, z: -12 }];
 
         function buildTower() {
             const g = new THREE.Group();
@@ -1409,14 +1363,22 @@
 
             lifeguards.push({
                 group: lg.group, arms: lg.arms, legs: lg.legs, alert: lg.alert,
-                home, state: 'idle', timer: 0, cooldown: 0, phase: i * 2.1
+                home, state: 'idle', timer: 0, cooldown: 0, suspicion: 0, phase: i * 2.1
             });
         });
+
+        // Tuning for how aggressive lifeguards feel.
+        const LG_NOTICE_RANGE = 26;   // how close you must be before one even looks up
+        const LG_NOTICE_TIME = 1.4;   // seconds of being watched before they commit
+        const LG_GIVE_UP_RANGE = 55;
+        const LG_MAX_CHASERS = 1;     // only one lifeguard leaves their tower at a time
 
         function updateLifeguards(dt, time) {
             const p = seagull.position;
             const altitude = p.y - Math.max(terrainHeight(p.x, p.z), WATER_LEVEL);
             let chasing = false;
+            let activeChasers = 0;
+            lifeguards.forEach(lg => { if (lg.state === 'chase') activeChasers++; });
 
             lifeguards.forEach(lg => {
                 const g = lg.group;
@@ -1425,18 +1387,43 @@
                 if (lg.cooldown > 0) lg.cooldown -= dt;
 
                 if (lg.state === 'idle') {
-                    lg.alert.visible = false;
-                    g.rotation.y = Math.sin(time * 0.0006 + lg.phase) * 0.9;
                     lg.legs.forEach(l => { l.rotation.x = 0; });
                     lg.arms.forEach((a, i) => { a.rotation.x = 0; a.rotation.z = 0.18 * (i ? 1 : -1); });
                     g.position.y = terrainHeight(g.position.x, g.position.z);
-                    // Only worth chasing a thief who is low enough to actually catch.
+
+                    // They have to spot you first: you must be carrying loot (or making
+                    // a scene), close, and low enough to actually be catchable. Suspicion
+                    // then builds for a beat before anyone commits, so you get a moment
+                    // to climb away instead of being pounced on the instant you grab something.
                     const provoked = carriedItem || chaos > 55;
-                    if (lg.cooldown <= 0 && provoked && dist < 48 && altitude < 18 && respawnGrace <= 0) {
+                    const inSight = lg.cooldown <= 0 && provoked && respawnGrace <= 0 &&
+                        dist < LG_NOTICE_RANGE && altitude < 14 && activeChasers < LG_MAX_CHASERS;
+
+                    if (inSight) {
+                        lg.suspicion = Math.min(LG_NOTICE_TIME, lg.suspicion + dt);
+                        g.rotation.y = Math.atan2(dx, dz);   // turns to watch you
+                    } else {
+                        lg.suspicion = Math.max(0, lg.suspicion - dt * 1.5);
+                        g.rotation.y = Math.sin(time * 0.0006 + lg.phase) * 0.9;
+                    }
+
+                    // Marker fades up amber while they're deciding — the tell that you
+                    // are about to be chased.
+                    const t = lg.suspicion / LG_NOTICE_TIME;
+                    lg.alert.visible = t > 0.15;
+                    lg.alert.scale.setScalar(0.45 + t * 0.55);
+                    lg.alert.material.color.copy(lerpColor(0xFFC531, 0xFF3B30, t));
+                    lg.alert.rotation.y += dt * 2;
+
+                    if (lg.suspicion >= LG_NOTICE_TIME) {
                         lg.state = 'chase';
                         lg.timer = 0;
+                        lg.suspicion = 0;
+                        activeChasers++;
                     }
                 } else if (lg.state === 'chase') {
+                    lg.alert.scale.setScalar(1);
+                    lg.alert.material.color.setHex(0xFF3B30);
                     chasing = true;
                     lg.timer += dt;
                     lg.alert.visible = true;
@@ -1459,13 +1446,14 @@
                     if (dist < 4.2 && altitude < 8) {
                         bustPlayer(g.position, 'The lifeguard grabbed it!');
                         lg.state = 'return';
-                        lg.cooldown = 7;
-                    } else if (lg.timer > 13 || dist > 75 || altitude > 24 || respawnGrace > 0) {
+                        lg.cooldown = 10;
+                    } else if (lg.timer > 11 || dist > LG_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0) {
                         lg.state = 'return';
-                        lg.cooldown = 4;
+                        lg.cooldown = 6;
                     }
                 } else {
                     lg.alert.visible = false;
+                    lg.suspicion = 0;
                     const hx = lg.home.x - g.position.x, hz = lg.home.z - g.position.z;
                     const hd = Math.hypot(hx, hz);
                     if (hd < 1.2) {
@@ -1718,7 +1706,7 @@
         const finTarget = new THREE.Vector3();
 
         function overDeepWater(p) {
-            return p.z > 55 && terrainHeight(p.x, p.z) < -2;
+            return p.z > 82 && terrainHeight(p.x, p.z) < -2;
         }
 
         function updateShark(dt, time) {
@@ -1900,7 +1888,6 @@
 
         const clock = new THREE.Clock();
         const alertColor = new THREE.Color(0xff3333);
-        const tmpForward = new THREE.Vector3();
 
         function animate() {
             requestAnimationFrame(animate);
@@ -1933,18 +1920,6 @@
 
                 // Banking (Z-axis rotation based on turning)
                 seagull.rotation.z = -pointer.x * 0.5;
-
-                // Wind gusts shove the bird sideways and nudge its heading, so a
-                // headwind costs ground speed and a crosswind blows you off course.
-                const wind = windAt(seagull.position);
-                if (wind.lengthSq() > 0.02) {
-                    seagull.position.x += wind.x * dt;
-                    seagull.position.z += wind.z * dt;
-                    const fwd = tmpForward.set(0, 0, -1).applyQuaternion(seagull.quaternion);
-                    const cross = fwd.x * wind.z - fwd.z * wind.x;
-                    seagull.rotation.y += cross * 0.012 * dt;
-                    showBanner('WIND GUST!', '#2980b9', 0.3, 1);
-                }
             }
 
             // Wings keep animating even while the shark cinematic holds the bird.
@@ -1968,7 +1943,7 @@
             if (seagull.position.y < groundY) seagull.position.y = groundY; // Ground collision
             if (seagull.position.y > 45) seagull.position.y = 45;           // Sky ceiling
 
-            const limitX = 120, limitZ = 120;
+            const limitX = 180, limitZ = 180;
             if (seagull.position.x > limitX) seagull.position.x = limitX;
             if (seagull.position.x < -limitX) seagull.position.x = -limitX;
             if (seagull.position.z > limitZ) seagull.position.z = limitZ;
@@ -1990,6 +1965,10 @@
 
             // Keep the sky dome centred so it never clips
             sky.position.copy(camera.position);
+
+            // Slide the sun's shadow frustum along with the bird
+            dirLight.target.position.set(seagull.position.x, 0, seagull.position.z);
+            dirLight.position.copy(seagull.position).setY(0).add(SUN_OFFSET);
 
             // 3. ENVIRONMENTAL ANIMATION
             // Rolling low-poly swell, displaced per vertex
@@ -2120,7 +2099,6 @@
             });
 
             // 8. HAZARDS
-            updateGusts(dt, time);
             maybeThrowRock();
             updateRocks(dt);
             if (updateLifeguards(dt, time)) {
