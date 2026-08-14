@@ -98,6 +98,55 @@
             transition: opacity 0.3s;
             z-index: 8;
         }
+        #round-panel { color: #2980b9; font-size: 0.95rem; margin-top: 5px; }
+        #warning-banner {
+            position: absolute;
+            top: 30%;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.18s;
+            z-index: 9;
+        }
+        #warning-banner.show { opacity: 1; }
+        .warn-text {
+            display: inline-block;
+            padding: 10px 24px;
+            border-radius: 26px;
+            font-weight: 900;
+            font-size: 1.35rem;
+            color: #fff;
+            border: 2px solid rgba(255,255,255,0.55);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+            animation: warn-pulse 0.7s ease-in-out infinite;
+        }
+        @keyframes warn-pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.07); }
+        }
+        #death-splash {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.25s;
+            z-index: 12;
+        }
+        #death-splash span {
+            font-size: 5rem;
+            font-weight: 900;
+            color: #fff;
+            letter-spacing: 4px;
+            text-shadow: 0 4px 20px rgba(0,0,0,0.65), 0 0 40px rgba(255,60,60,0.7);
+            transform: scale(0.55) rotate(-6deg);
+            transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+        }
+        #death-splash.show { opacity: 1; }
+        #death-splash.show span { transform: scale(1) rotate(-6deg); }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
@@ -107,6 +156,7 @@
         <div class="panel" id="score-panel">
             SCORE: <span id="score-val">0</span>
             <div id="combo-panel">COMBO: x<span id="combo-val">1</span></div>
+            <div id="round-panel">ROUND <span id="round-val">1</span></div>
         </div>
         <div class="panel" id="chaos-panel">
             CHAOS
@@ -117,22 +167,33 @@
 
     <div id="safe-zone-pointer">↓ DROP AT THE NEST ROCK ↓</div>
 
+    <div id="warning-banner"><div class="warn-text" id="warn-text"></div></div>
+
     <div id="instructions">
-        <div class="inst-text">Hold to Flap Up • Steer with Mouse/Touch • Steal Food • Drop at the Nest Rock!</div>
+        <div class="inst-text">Hold to Flap Up • Steer with Mouse/Touch • Steal Food • Drop at the Nest Rock • Stay Out of Deep Water!</div>
     </div>
 
     <div id="damage-overlay"></div>
+
+    <div id="death-splash"><span id="death-text">CHOMP!</span></div>
 
     <script>
         // --- GAME STATE ---
         let score = 0;
         let combo = 1;
         let chaos = 0;
+        let round = 1;
 
         let carriedItem = null;
         const items = [];
         const humans = [];
         const umbrellas = [];
+
+        // Hazard/round state. playerFrozen halts flight during the shark cinematic;
+        // respawnGrace keeps every hazard off the player's back right after a respawn.
+        let gameTime = 0;
+        let playerFrozen = false;
+        let respawnGrace = 2.5;
 
         // --- INPUT STATE ---
         let isPointerDown = false;
@@ -747,43 +808,50 @@
             return limbMatCache[hex];
         }
 
-        for (let i = 0; i < 20; i++) {
+        // Shared body used by both beachgoers and lifeguards. Limb geometry is
+        // translated so each limb pivots at the shoulder/hip, which is what lets
+        // them swing for run and throw animations.
+        function buildPerson(opts) {
             const group = new THREE.Group();
-
-            const skin = new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]);
-            const swimColor = new THREE.Color().setHSL(Math.random(), 0.72, 0.52);
+            const skin = opts.skin;
             const limbMat = skinMaterial(skin.getHex());
 
             // Rounded torso: a stretched sphere reads much softer than a cylinder.
             const torsoGeo = new THREE.SphereGeometry(0.62, 10, 8);
             torsoGeo.scale(1, 1.35, 0.75);
-            const torso = new THREE.Mesh(torsoGeo, limbMat);
+            const torso = new THREE.Mesh(torsoGeo, opts.shirtColor
+                ? new THREE.MeshLambertMaterial({ color: opts.shirtColor })
+                : limbMat);
             torso.position.y = 2.05;
             torso.castShadow = true;
             group.add(torso);
 
             const shortsGeo = new THREE.SphereGeometry(0.6, 10, 6, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55);
             shortsGeo.scale(1.06, 1.1, 0.82);
-            const shorts = new THREE.Mesh(shortsGeo, new THREE.MeshLambertMaterial({ color: swimColor }));
+            const shorts = new THREE.Mesh(shortsGeo, new THREE.MeshLambertMaterial({ color: opts.swimColor }));
             shorts.position.y = 1.62;
             shorts.castShadow = true;
             group.add(shorts);
 
             const legGeo = new THREE.CylinderGeometry(0.17, 0.14, 1.5, 7);
-            [-1, 1].forEach(s => {
+            legGeo.translate(0, -0.75, 0);
+            const legs = [-1, 1].map(s => {
                 const leg = new THREE.Mesh(legGeo, limbMat);
-                leg.position.set(0.24 * s, 0.78, 0);
+                leg.position.set(0.24 * s, 1.53, 0);
                 leg.castShadow = true;
                 group.add(leg);
+                return leg;
             });
 
             const armGeo = new THREE.CylinderGeometry(0.14, 0.12, 1.45, 7);
-            [-1, 1].forEach(s => {
+            armGeo.translate(0, -0.72, 0);
+            const arms = [-1, 1].map(s => {
                 const arm = new THREE.Mesh(armGeo, limbMat);
-                arm.position.set(0.7 * s, 2.15, 0);
-                arm.rotation.z = 0.28 * s;
+                arm.position.set(0.7 * s, 2.75, 0);
+                arm.rotation.z = 0.18 * s;
                 arm.castShadow = true;
                 group.add(arm);
+                return arm;
             });
 
             const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.3, 7), limbMat);
@@ -800,26 +868,42 @@
             group.add(head);
 
             const hairGeo = new THREE.SphereGeometry(0.48, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62);
-            const hair = new THREE.Mesh(hairGeo, new THREE.MeshLambertMaterial({
-                color: new THREE.Color().setHSL(0.08 + Math.random() * 0.05, 0.45, 0.12 + Math.random() * 0.35)
-            }));
+            const hair = new THREE.Mesh(hairGeo, new THREE.MeshLambertMaterial({ color: opts.hairColor }));
             hair.position.y = 3.2;
             hair.rotation.z = (Math.random() - 0.5) * 0.2;
             hair.castShadow = true;
             group.add(hair);
 
+            return { group, head, arms, legs, torso };
+        }
+
+        function randomHairColor() {
+            return new THREE.Color().setHSL(0.08 + Math.random() * 0.05, 0.45, 0.12 + Math.random() * 0.35);
+        }
+
+        for (let i = 0; i < 20; i++) {
+            const skin = new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]);
+            const person = buildPerson({
+                skin,
+                swimColor: new THREE.Color().setHSL(Math.random(), 0.72, 0.52),
+                hairColor: randomHairColor()
+            });
+
             const pos = getRandomBeachPos();
             const baseY = terrainHeight(pos.x, pos.z);
-            group.position.set(pos.x, baseY, pos.z);
-            group.rotation.y = Math.random() * Math.PI * 2;
-            scene.add(group);
+            person.group.position.set(pos.x, baseY, pos.z);
+            person.group.rotation.y = Math.random() * Math.PI * 2;
+            scene.add(person.group);
 
             humans.push({
-                mesh: group,
-                head: head,
+                mesh: person.group,
+                head: person.head,
+                arms: person.arms,
                 skin: skin,
                 baseY: baseY,
-                alertTimer: 0
+                alert: false,
+                dist: Infinity,
+                throwAnim: 0
             });
         }
 
@@ -930,15 +1014,177 @@
             return g;
         }
 
+        // Sausage in a split bun with a mustard zigzag — the silhouette has to say
+        // "hotdog" instantly, so the bun is two distinct lobes with the sausage
+        // clearly proud of the groove between them.
+        function buildHotdog() {
+            const g = new THREE.Group();
+            const bunMat = new THREE.MeshLambertMaterial({ color: 0xD9A75B });
+
+            const bunBase = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 7), bunMat);
+            bunBase.scale.set(0.62, 0.36, 1.55);
+            bunBase.position.y = -0.1;
+            bunBase.castShadow = true;
+            g.add(bunBase);
+
+            [-1, 1].forEach(s => {
+                const lobe = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 7), bunMat);
+                lobe.scale.set(0.34, 0.42, 1.5);
+                lobe.position.set(0.19 * s, 0.06, 0);
+                lobe.castShadow = true;
+                g.add(lobe);
+            });
+
+            const sausageMat = new THREE.MeshLambertMaterial({ color: 0xB4472C });
+            const sausage = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 1.5, 9), sausageMat);
+            sausage.rotation.x = Math.PI / 2;
+            sausage.position.y = 0.17;
+            sausage.castShadow = true;
+            g.add(sausage);
+            [-1, 1].forEach(s => {
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.19, 9, 6), sausageMat);
+                cap.position.set(0, 0.17, 0.75 * s);
+                g.add(cap);
+            });
+
+            // Mustard zigzag along the top of the sausage
+            const mustardMat = new THREE.MeshLambertMaterial({ color: 0xF2C230 });
+            for (let i = 0; i < 9; i++) {
+                const t = i / 8;
+                const blob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), mustardMat);
+                blob.position.set((i % 2 ? 0.11 : -0.11), 0.33, -0.62 + t * 1.24);
+                g.add(blob);
+            }
+            return g;
+        }
+
+        // Wedge with a raised crust and pepperoni, so it reads as pizza from above.
+        function buildPizza() {
+            const g = new THREE.Group();
+            // Sits nearly flat, the way a slice actually lies on the sand — the bird
+            // looks down on items, so the topping face is what needs to read.
+            const tilt = new THREE.Group();
+            tilt.rotation.x = 0.18;
+            g.add(tilt);
+
+            const slice = new THREE.Shape();
+            slice.moveTo(0, 0);
+            slice.lineTo(-0.56, 1.5);
+            slice.quadraticCurveTo(0, 1.74, 0.56, 1.5);
+            slice.lineTo(0, 0);
+            const cheeseGeo = new THREE.ExtrudeGeometry(slice, { depth: 0.2, bevelEnabled: false, curveSegments: 3 });
+            // +PI/2 puts the wide end at +z (where the crust and pepperoni sit) and
+            // hangs the slab's thickness below y=0.
+            cheeseGeo.rotateX(Math.PI / 2);
+            paint(cheeseGeo, (c, x, y) => c.copy(lerpColor(0xC9761F, 0xFFD062, smoothstep(-0.2, 0.02, y))));
+            const cheese = new THREE.Mesh(cheeseGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            cheese.castShadow = true;
+            tilt.add(cheese);
+
+            const crust = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.22, 0.22, 1.18, 8),
+                new THREE.MeshLambertMaterial({ color: 0xD09551 })
+            );
+            crust.rotation.z = Math.PI / 2;
+            crust.position.set(0, -0.09, 1.55);
+            crust.castShadow = true;
+            tilt.add(crust);
+
+            const pepMat = new THREE.MeshLambertMaterial({ color: 0xB33224 });
+            [[0, 0.66], [-0.24, 1.08], [0.26, 1.18]].forEach(([px, pz]) => {
+                const pep = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 8), pepMat);
+                pep.position.set(px, 0.04, pz);
+                tilt.add(pep);
+            });
+            return g;
+        }
+
+        function buildDonut() {
+            const g = new THREE.Group();
+            const ring = new THREE.Mesh(
+                faceted(new THREE.TorusGeometry(0.44, 0.22, 6, 14)),
+                new THREE.MeshLambertMaterial({ color: 0xD3A05E })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.castShadow = true;
+            g.add(ring);
+
+            const icing = new THREE.Mesh(
+                faceted(new THREE.TorusGeometry(0.45, 0.2, 6, 14)),
+                new THREE.MeshLambertMaterial({ color: 0xEE86B7 })
+            );
+            icing.rotation.x = Math.PI / 2;
+            icing.scale.y = 0.6;
+            icing.position.y = 0.11;
+            icing.castShadow = true;
+            g.add(icing);
+
+            const sprinkleColors = [0xFFFFFF, 0x59C3E8, 0xF7E04B, 0x7ED957];
+            for (let i = 0; i < 12; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const sprinkle = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.025, 0.025, 0.14, 4),
+                    new THREE.MeshLambertMaterial({ color: sprinkleColors[i % sprinkleColors.length] })
+                );
+                sprinkle.position.set(Math.cos(a) * 0.44, 0.19, Math.sin(a) * 0.44);
+                sprinkle.rotation.set(Math.PI / 2, 0, Math.random() * Math.PI);
+                g.add(sprinkle);
+            }
+            return g;
+        }
+
+        // Open half-cylinder shell with filling poking out of the top.
+        function buildTaco() {
+            const g = new THREE.Group();
+
+            // CylinderGeometry's partial sweep covers the +x half, so rotating -90°
+            // about Z puts the shell underneath with its opening facing up.
+            const shellGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.95, 12, 1, true, 0, Math.PI);
+            shellGeo.rotateZ(-Math.PI / 2);
+            paint(shellGeo, (c, x, y) => c.copy(lerpColor(0xC07E2C, 0xF3CB72, smoothstep(-0.5, 0.1, y))));
+            const shell = new THREE.Mesh(shellGeo, new THREE.MeshLambertMaterial({
+                vertexColors: true, side: THREE.DoubleSide
+            }));
+            shell.castShadow = true;
+            g.add(shell);
+
+            const meat = new THREE.Mesh(
+                new THREE.SphereGeometry(0.34, 9, 6),
+                new THREE.MeshLambertMaterial({ color: 0x7A4A2B })
+            );
+            meat.scale.set(1.25, 0.65, 0.7);
+            meat.position.y = -0.12;
+            g.add(meat);
+
+            const fillingMats = [
+                new THREE.MeshLambertMaterial({ color: 0x6FBF43 }),   // lettuce
+                new THREE.MeshLambertMaterial({ color: 0xD8453A }),   // tomato
+                new THREE.MeshLambertMaterial({ color: 0xF5DE6B })    // cheese
+            ];
+            for (let i = 0; i < 10; i++) {
+                const bit = new THREE.Mesh(
+                    new THREE.IcosahedronGeometry(0.1, 0),
+                    fillingMats[i % fillingMats.length]
+                );
+                bit.position.set((Math.random() - 0.5) * 0.78, 0.02 + Math.random() * 0.14, (Math.random() - 0.5) * 0.36);
+                g.add(bit);
+            }
+            return g;
+        }
+
         const itemTypes = [
             { name: 'fries',    build: buildFries,    pts: 10, y: 0.5 },
             { name: 'burger',   build: buildBurger,   pts: 10, y: 0.45 },
             { name: 'icecream', build: buildIceCream, pts: 10, y: 0.6 },
+            { name: 'hotdog',   build: buildHotdog,   pts: 10, y: 0.35 },
+            { name: 'pizza',    build: buildPizza,    pts: 10, y: 0.2 },
+            { name: 'donut',    build: buildDonut,    pts: 10, y: 0.3 },
+            { name: 'taco',     build: buildTaco,     pts: 10, y: 0.55 },
             { name: 'hat',      build: buildHat,      pts: 5,  y: 0.12 },
             { name: 'soda',     build: buildSoda,     pts: 5,  y: 0.55 }
         ];
 
-        for (let i = 0; i < 25; i++) {
+        for (let i = 0; i < 28; i++) {
             const type = itemTypes[Math.floor(Math.random() * itemTypes.length)];
             const mesh = type.build();
             const pos = getRandomBeachPos();
@@ -957,6 +1203,650 @@
         function placeItemOnBeach(item, x, z) {
             item.mesh.position.set(x, terrainHeight(x, z) + item.type.y, z);
             item.mesh.rotation.set(0, 0, 0);
+        }
+
+        // --- HAZARD: WIND GUSTS ---
+        // Slow-drifting swirls that shove the bird off course. Visible from a
+        // distance so they can be flown around rather than sprung as a surprise.
+        const gusts = [];
+        const GUST_COUNT = 3;
+
+        function buildGustMesh(radius) {
+            const g = new THREE.Group();
+            const arcMat = new THREE.MeshLambertMaterial({
+                color: 0xEAF6FF, transparent: true, opacity: 0.44,
+                side: THREE.DoubleSide, depthWrite: false
+            });
+            const speckMat = new THREE.MeshLambertMaterial({
+                color: 0xE0C48C, transparent: true, opacity: 0.7, depthWrite: false
+            });
+            for (let i = 0; i < 3; i++) {
+                const arc = new THREE.Mesh(
+                    new THREE.TorusGeometry(radius * (0.55 + i * 0.22), 0.45 + i * 0.12, 5, 16, Math.PI * 1.4),
+                    arcMat
+                );
+                arc.rotation.x = Math.PI / 2;
+                arc.position.y = 3 + i * 4;
+                arc.userData.spin = 0.7 + i * 0.35;
+                g.add(arc);
+            }
+            for (let i = 0; i < 10; i++) {
+                const speck = new THREE.Mesh(new THREE.IcosahedronGeometry(0.3, 0), speckMat);
+                const a = Math.random() * Math.PI * 2;
+                const r = radius * (0.3 + Math.random() * 0.7);
+                speck.position.set(Math.cos(a) * r, 1 + Math.random() * 12, Math.sin(a) * r);
+                speck.userData.spin = 1.2 + Math.random();
+                g.add(speck);
+            }
+            g.userData.mats = [arcMat, speckMat];
+            return g;
+        }
+
+        function spawnGust(gust) {
+            const angle = Math.random() * Math.PI * 2;
+            gust.pos.set((Math.random() - 0.5) * 190, 0, -80 + Math.random() * 130);
+            gust.dir.set(Math.cos(angle), 0, Math.sin(angle));
+            gust.strength = 6 + Math.random() * 4;   // units per second at the core
+            gust.life = 0;
+            gust.maxLife = 16 + Math.random() * 10;
+        }
+
+        for (let i = 0; i < GUST_COUNT; i++) {
+            const radius = 15 + Math.random() * 7;
+            const gust = {
+                mesh: buildGustMesh(radius),
+                pos: new THREE.Vector3(),
+                dir: new THREE.Vector3(),
+                radius, strength: 0, life: 0, maxLife: 1, fade: 0
+            };
+            spawnGust(gust);
+            gust.life = Math.random() * gust.maxLife * 0.6;
+            scene.add(gust.mesh);
+            gusts.push(gust);
+        }
+
+        function updateGusts(dt, time) {
+            gusts.forEach(gust => {
+                gust.life += dt;
+                if (gust.life > gust.maxLife) spawnGust(gust);
+
+                // Gusts drift along their own direction, at a fraction of their push.
+                gust.pos.addScaledVector(gust.dir, gust.strength * 0.35 * dt);
+                if (Math.abs(gust.pos.x) > 150 || gust.pos.z < -130 || gust.pos.z > 110) spawnGust(gust);
+
+                // Fade in and out so they never pop into existence on top of the player.
+                gust.fade = Math.min(
+                    smoothstep(0, 2.5, gust.life),
+                    smoothstep(gust.maxLife, gust.maxLife - 2.5, gust.life)
+                );
+
+                gust.mesh.position.set(gust.pos.x, terrainHeight(gust.pos.x, gust.pos.z), gust.pos.z);
+                gust.mesh.children.forEach(child => {
+                    child.rotation.y = (child.rotation.y || 0) + child.userData.spin * dt;
+                });
+                gust.mesh.userData.mats[0].opacity = 0.44 * gust.fade;
+                gust.mesh.userData.mats[1].opacity = 0.7 * gust.fade;
+            });
+        }
+
+        const windVec = new THREE.Vector3();
+        function windAt(pos) {
+            windVec.set(0, 0, 0);
+            gusts.forEach(gust => {
+                const dx = pos.x - gust.pos.x, dz = pos.z - gust.pos.z;
+                const d = Math.hypot(dx, dz);
+                if (d >= gust.radius) return;
+                const falloff = (1 - d / gust.radius) * gust.fade;
+                windVec.addScaledVector(gust.dir, gust.strength * falloff);
+            });
+            return windVec;
+        }
+
+        // --- HAZARD: LIFEGUARDS ---
+        const lifeguards = [];
+        const TOWER_SPOTS = [{ x: -58, z: -20 }, { x: 24, z: -46 }, { x: 86, z: -12 }];
+
+        function buildTower() {
+            const g = new THREE.Group();
+            const woodMat = new THREE.MeshLambertMaterial({ color: 0xB98A52 });
+            const legGeo = new THREE.CylinderGeometry(0.22, 0.26, 6, 6);
+            [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(legGeo, woodMat);
+                leg.position.set(lx * 0.9, 3, lz * 0.9);
+                leg.rotation.x = lz * 0.03;
+                leg.rotation.z = -lx * 0.03;
+                leg.castShadow = true;
+                g.add(leg);
+            });
+
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(4, 0.35, 4), woodMat);
+            deck.position.y = 6.1;
+            deck.castShadow = true;
+            deck.receiveShadow = true;
+            g.add(deck);
+
+            const railMat = new THREE.MeshLambertMaterial({ color: 0xF2F2F2 });
+            [[0, -1.9], [0, 1.9], [-1.9, 0], [1.9, 0]].forEach(([rx, rz], i) => {
+                const rail = new THREE.Mesh(
+                    new THREE.BoxGeometry(i < 2 ? 4 : 0.15, 0.15, i < 2 ? 0.15 : 4), railMat
+                );
+                rail.position.set(rx, 7.1, rz);
+                g.add(rail);
+            });
+
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.6, 4), new THREE.MeshLambertMaterial({ color: 0xD8453A }));
+            roof.position.y = 9.4;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            g.add(roof);
+
+            [-1, 1].forEach(s => {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.4, 5), woodMat);
+                post.position.set(1.7 * s, 7.5, -1.7);
+                g.add(post);
+            });
+            return g;
+        }
+
+        function buildLifeguard() {
+            const person = buildPerson({
+                skin: new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]),
+                swimColor: new THREE.Color(0xD8453A),
+                shirtColor: 0xF7F7F7,
+                hairColor: randomHairColor()
+            });
+
+            // Red visor so lifeguards are instantly distinguishable from beachgoers.
+            const visor = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.5, 0.52, 0.22, 10),
+                new THREE.MeshLambertMaterial({ color: 0xD8453A })
+            );
+            visor.position.y = 3.5;
+            visor.castShadow = true;
+            person.group.add(visor);
+
+            const brim = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.5, 0.5, 0.07, 10, 1, false, 0, Math.PI),
+                new THREE.MeshLambertMaterial({ color: 0xB8352B })
+            );
+            brim.position.set(0, 3.4, 0.22);
+            brim.scale.z = 1.5;
+            person.group.add(brim);
+
+            // Rescue buoy tucked under one arm
+            const buoy = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 9, 6),
+                new THREE.MeshLambertMaterial({ color: 0xF07818 })
+            );
+            buoy.scale.set(1, 1, 3.1);
+            buoy.position.set(-0.85, 1.95, 0);
+            buoy.castShadow = true;
+            person.group.add(buoy);
+
+            // Floating marker so a chasing lifeguard is readable from the air
+            const alert = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.42, 0),
+                new THREE.MeshLambertMaterial({ color: 0xFF3B30, emissive: 0x661009 })
+            );
+            alert.position.y = 4.3;
+            alert.visible = false;
+            person.group.add(alert);
+
+            return { ...person, alert };
+        }
+
+        TOWER_SPOTS.forEach((spot, i) => {
+            const y = terrainHeight(spot.x, spot.z);
+            const tower = buildTower();
+            tower.position.set(spot.x, y, spot.z);
+            tower.rotation.y = Math.random() * 0.6 - 0.3;
+            scene.add(tower);
+
+            const lg = buildLifeguard();
+            const home = new THREE.Vector3(spot.x + 3.5, y, spot.z + 2.5);
+            lg.group.position.copy(home);
+            scene.add(lg.group);
+
+            lifeguards.push({
+                group: lg.group, arms: lg.arms, legs: lg.legs, alert: lg.alert,
+                home, state: 'idle', timer: 0, cooldown: 0, phase: i * 2.1
+            });
+        });
+
+        function updateLifeguards(dt, time) {
+            const p = seagull.position;
+            const altitude = p.y - Math.max(terrainHeight(p.x, p.z), WATER_LEVEL);
+            let chasing = false;
+
+            lifeguards.forEach(lg => {
+                const g = lg.group;
+                const dx = p.x - g.position.x, dz = p.z - g.position.z;
+                const dist = Math.max(Math.hypot(dx, dz), 0.001);
+                if (lg.cooldown > 0) lg.cooldown -= dt;
+
+                if (lg.state === 'idle') {
+                    lg.alert.visible = false;
+                    g.rotation.y = Math.sin(time * 0.0006 + lg.phase) * 0.9;
+                    lg.legs.forEach(l => { l.rotation.x = 0; });
+                    lg.arms.forEach((a, i) => { a.rotation.x = 0; a.rotation.z = 0.18 * (i ? 1 : -1); });
+                    g.position.y = terrainHeight(g.position.x, g.position.z);
+                    // Only worth chasing a thief who is low enough to actually catch.
+                    const provoked = carriedItem || chaos > 55;
+                    if (lg.cooldown <= 0 && provoked && dist < 48 && altitude < 18 && respawnGrace <= 0) {
+                        lg.state = 'chase';
+                        lg.timer = 0;
+                    }
+                } else if (lg.state === 'chase') {
+                    chasing = true;
+                    lg.timer += dt;
+                    lg.alert.visible = true;
+                    lg.alert.rotation.y += dt * 3;
+                    lg.alert.position.y = 4.3 + Math.sin(time * 0.008) * 0.2;
+
+                    const speed = 15;
+                    g.position.x += (dx / dist) * speed * dt;
+                    g.position.z += (dz / dist) * speed * dt;
+                    g.position.y = terrainHeight(g.position.x, g.position.z);
+                    g.rotation.y = Math.atan2(dx, dz);
+
+                    const cyc = Math.sin(time * 0.018);
+                    lg.legs[0].rotation.x = cyc * 0.85;
+                    lg.legs[1].rotation.x = -cyc * 0.85;
+                    lg.arms[0].rotation.x = -cyc * 0.75;
+                    lg.arms[1].rotation.x = cyc * 0.75;
+                    lg.arms.forEach(a => { a.rotation.z = 0.1; });
+
+                    if (dist < 4.2 && altitude < 8) {
+                        bustPlayer(g.position, 'The lifeguard grabbed it!');
+                        lg.state = 'return';
+                        lg.cooldown = 7;
+                    } else if (lg.timer > 13 || dist > 75 || altitude > 24 || respawnGrace > 0) {
+                        lg.state = 'return';
+                        lg.cooldown = 4;
+                    }
+                } else {
+                    lg.alert.visible = false;
+                    const hx = lg.home.x - g.position.x, hz = lg.home.z - g.position.z;
+                    const hd = Math.hypot(hx, hz);
+                    if (hd < 1.2) {
+                        g.position.copy(lg.home);
+                        lg.state = 'idle';
+                    } else {
+                        g.position.x += (hx / hd) * 11 * dt;
+                        g.position.z += (hz / hd) * 11 * dt;
+                        g.position.y = terrainHeight(g.position.x, g.position.z);
+                        g.rotation.y = Math.atan2(hx, hz);
+                        const cyc = Math.sin(time * 0.014);
+                        lg.legs[0].rotation.x = cyc * 0.6;
+                        lg.legs[1].rotation.x = -cyc * 0.6;
+                    }
+                }
+            });
+            return chasing;
+        }
+
+        // --- HAZARD: THROWN ROCKS ---
+        // Rare and telegraphed: one thrower at a time, on a cooldown, and only from
+        // beachgoers who are already alert and within a sensible range.
+        const rocks = [];
+        const ROCK_GEO = faceted(jitter(new THREE.IcosahedronGeometry(0.4, 0), 0.3, 1.6));
+        const ROCK_MAT = new THREE.MeshLambertMaterial({ color: 0x7F8A8D });
+        const ROCK_GRAVITY = 24;
+        let nextThrowAt = 8;
+
+        function throwRockFrom(h) {
+            const mesh = new THREE.Mesh(ROCK_GEO, ROCK_MAT);
+            const origin = new THREE.Vector3(h.mesh.position.x, h.mesh.position.y + 3.4, h.mesh.position.z);
+            mesh.position.copy(origin);
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            // Lead the shot slightly so it feels aimed, not homing.
+            const lead = new THREE.Vector3(0, 0, -1).applyQuaternion(seagull.quaternion).multiplyScalar(9);
+            const target = seagull.position.clone().add(lead);
+            const to = target.sub(origin);
+            const flight = Math.max(0.7, Math.hypot(to.x, to.z) / 26);
+            const vel = new THREE.Vector3(
+                to.x / flight,
+                to.y / flight + 0.5 * ROCK_GRAVITY * flight,
+                to.z / flight
+            );
+
+            rocks.push({
+                mesh, vel, life: 4.5,
+                spin: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3)
+            });
+            h.throwAnim = 0.45;
+        }
+
+        function updateRocks(dt) {
+            for (let i = rocks.length - 1; i >= 0; i--) {
+                const r = rocks[i];
+                r.vel.y -= ROCK_GRAVITY * dt;
+                r.mesh.position.addScaledVector(r.vel, dt);
+                r.mesh.rotation.x += r.spin.x * dt;
+                r.mesh.rotation.y += r.spin.y * dt;
+                r.mesh.rotation.z += r.spin.z * dt;
+                r.life -= dt;
+
+                const hit = !playerFrozen && respawnGrace <= 0 &&
+                    r.mesh.position.distanceTo(seagull.position) < 2.8;
+                const landed = r.mesh.position.y < terrainHeight(r.mesh.position.x, r.mesh.position.z) - 0.5;
+
+                if (hit) bustPlayer(r.mesh.position, 'Ouch! Rock to the wing!');
+                if (hit || landed || r.life <= 0) {
+                    scene.remove(r.mesh);
+                    rocks.splice(i, 1);
+                }
+            }
+        }
+
+        function maybeThrowRock() {
+            if (gameTime < nextThrowAt || rocks.length >= 3) return;
+            if (chaos < 30 || playerFrozen || respawnGrace > 0) return;
+
+            const throwers = humans.filter(h => h.alert && h.dist > 9 && h.dist < 42);
+            if (!throwers.length) {
+                nextThrowAt = gameTime + 0.6;   // nobody in range; check again shortly
+                return;
+            }
+            throwRockFrom(throwers[Math.floor(Math.random() * throwers.length)]);
+            nextThrowAt = gameTime + 3.2 + Math.random() * 3.5;
+        }
+
+        // --- HAZARD: THE SHARK ---
+        // Only lives in deep water. A fin stalks first so the player always gets a
+        // warning before the lunge.
+        function buildFinGeometry(height, sweep) {
+            const s = new THREE.Shape();
+            s.moveTo(-height * 0.75, 0);
+            s.quadraticCurveTo(-height * 0.2, height * 0.5, sweep, height);
+            s.quadraticCurveTo(height * 0.1, height * 0.25, height * 0.55, 0);
+            s.lineTo(-height * 0.75, 0);
+            return new THREE.ShapeGeometry(s, 4);
+        }
+
+        // The raw fin shape stands in XY with its normal facing forward. Upright fins
+        // need that broadside turned sideways; pectoral fins need it laid flat.
+        function uprightFin(height, sweep) {
+            const geo = buildFinGeometry(height, sweep);
+            geo.rotateY(Math.PI / 2);     // base runs fore-aft, sweep points astern
+            return geo;
+        }
+
+        function flatFin(height, sweep) {
+            const geo = buildFinGeometry(height, sweep);
+            geo.rotateX(-Math.PI / 2);    // lay flat, tip astern
+            geo.rotateY(-Math.PI / 2);    // swing the tip out to +x
+            return geo;
+        }
+
+        const sharkSkinMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+        const sharkFinMat = new THREE.MeshLambertMaterial({
+            color: 0x5D7079, side: THREE.DoubleSide
+        });
+
+        function buildShark() {
+            const g = new THREE.Group();
+
+            // Body faces +z so THREE's lookAt aims it correctly.
+            const bodyGeo = new THREE.SphereGeometry(1, 14, 10);
+            bodyGeo.scale(1.0, 1.15, 3.0);
+            paint(bodyGeo, (c, x, y) => {
+                c.copy(lerpColor(0xEDF2F4, 0x4A5C66, smoothstep(-0.7, 0.35, y)));
+            });
+            const body = new THREE.Mesh(bodyGeo, sharkSkinMat);
+            body.castShadow = true;
+            g.add(body);
+
+            const snoutGeo = new THREE.ConeGeometry(0.75, 1.7, 10);
+            snoutGeo.rotateX(Math.PI / 2);
+            paint(snoutGeo, (c, x, y) => c.copy(lerpColor(0xEDF2F4, 0x4A5C66, smoothstep(-0.5, 0.3, y))));
+            const snout = new THREE.Mesh(snoutGeo, sharkSkinMat);
+            snout.position.set(0, 0.22, 3.3);
+            g.add(snout);
+
+            const dorsal = new THREE.Mesh(uprightFin(1.9, 0.9), sharkFinMat);
+            dorsal.position.set(0, 1.0, -0.2);
+            dorsal.castShadow = true;
+            g.add(dorsal);
+
+            // Each pectoral sits in its own holder so the mirrored side droops the
+            // same way instead of tipping up.
+            const pecGeo = flatFin(1.5, 0.7);
+            [-1, 1].forEach(s => {
+                const holder = new THREE.Group();
+                holder.position.set(0.8 * s, -0.4, 0.9);
+                holder.rotation.y = s > 0 ? 0 : Math.PI;
+                holder.rotation.z = -0.3;
+                const pec = new THREE.Mesh(pecGeo, sharkFinMat);
+                pec.castShadow = true;
+                holder.add(pec);
+                g.add(holder);
+            });
+
+            const tailUpper = new THREE.Mesh(uprightFin(2.2, 1.1), sharkFinMat);
+            tailUpper.position.set(0, 0.35, -3.1);
+            g.add(tailUpper);
+            const tailLower = new THREE.Mesh(uprightFin(1.3, 0.7), sharkFinMat);
+            tailLower.position.set(0, -0.2, -3.1);
+            tailLower.scale.y = -1;
+            g.add(tailLower);
+
+            // Hinged lower jaw
+            const jaw = new THREE.Group();
+            jaw.position.set(0, -0.25, 1.9);
+            g.add(jaw);
+
+            const jawGeo = new THREE.ConeGeometry(0.7, 1.6, 8);
+            jawGeo.rotateX(Math.PI / 2);
+            paint(jawGeo, (c, x, y) => c.copy(lerpColor(0xE4EAEC, 0x8FA0A8, smoothstep(-0.5, 0.4, y))));
+            const jawMesh = new THREE.Mesh(jawGeo, sharkSkinMat);
+            jawMesh.position.set(0, -0.12, 0.85);
+            jawMesh.scale.y = 0.55;
+            jaw.add(jawMesh);
+
+            const gums = new THREE.Mesh(
+                new THREE.SphereGeometry(0.62, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                new THREE.MeshLambertMaterial({ color: 0x8E2436 })
+            );
+            gums.scale.set(1, 0.5, 1.5);
+            gums.position.set(0, -0.05, 0.85);
+            jaw.add(gums);
+
+            const toothMat = new THREE.MeshLambertMaterial({ color: 0xFFFFFF });
+            for (let i = 0; i < 7; i++) {
+                const t = (i / 6 - 0.5) * 1.05;
+                const lower = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 4), toothMat);
+                lower.position.set(t, 0.16, 1.1 - Math.abs(t) * 0.35);
+                jaw.add(lower);
+
+                const upper = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 4), toothMat);
+                upper.position.set(t, -0.14, 2.25 - Math.abs(t) * 0.35);
+                upper.rotation.z = Math.PI;
+                g.add(upper);
+            }
+
+            const eyeMat = new THREE.MeshLambertMaterial({ color: 0x0B0E10 });
+            [-1, 1].forEach(s => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.15, 7, 5), eyeMat);
+                eye.position.set(0.6 * s, 0.42, 2.5);
+                g.add(eye);
+            });
+
+            const gillMat = new THREE.MeshLambertMaterial({ color: 0x3A4A53 });
+            [-1, 1].forEach(s => {
+                for (let i = 0; i < 3; i++) {
+                    const gill = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.09), gillMat);
+                    gill.position.set(0.88 * s, 0.1, 1.5 - i * 0.35);
+                    g.add(gill);
+                }
+            });
+
+            g.userData.jaw = jaw;
+            g.scale.setScalar(1.7);
+            return g;
+        }
+
+        const shark = buildShark();
+        shark.visible = false;
+        scene.add(shark);
+
+        // Lone dorsal fin used for the stalking phase
+        const stalkFin = new THREE.Group();
+        {
+            // The group's +z faces the bird, so an upright fin shows broadside as it cuts in.
+            const fin = new THREE.Mesh(uprightFin(2.6, 1.2), sharkFinMat);
+            fin.castShadow = true;
+            stalkFin.add(fin);
+            const wake = new THREE.Mesh(
+                new THREE.PlaneGeometry(3.2, 9),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false })
+            );
+            wake.rotation.x = -Math.PI / 2;
+            wake.position.set(0, 0.05, -4.6);
+            stalkFin.add(wake);
+        }
+        stalkFin.visible = false;
+        scene.add(stalkFin);
+
+        const SHARK_FUSE = 3.5;         // seconds over deep water before the lunge
+        let sharkTimer = 0;
+        let sharkState = 'hidden';
+        let lungeT = 0;
+        const lungeFrom = new THREE.Vector3();
+        const finTarget = new THREE.Vector3();
+
+        function overDeepWater(p) {
+            return p.z > 55 && terrainHeight(p.x, p.z) < -2;
+        }
+
+        function updateShark(dt, time) {
+            const p = seagull.position;
+
+            if (sharkState === 'lunge') {
+                lungeT += dt / 0.9;
+                const t = Math.min(1, lungeT);
+                shark.position.lerpVectors(lungeFrom, p, t);
+                shark.position.y = lungeFrom.y + (p.y - lungeFrom.y) * t + Math.sin(t * Math.PI) * 4;
+                shark.lookAt(p.x, p.y, p.z);
+                shark.userData.jaw.rotation.x = Math.sin(Math.min(t / 0.75, 1) * Math.PI * 0.5) * 0.6;
+                if (t >= 1) {
+                    chompPlayer();
+                    sharkState = 'hidden';
+                    shark.visible = false;
+                    stalkFin.visible = false;
+                    sharkTimer = 0;
+                }
+                return true;
+            }
+
+            const deep = overDeepWater(p) && respawnGrace <= 0 && !playerFrozen;
+            if (deep) {
+                sharkTimer += dt;
+            } else {
+                sharkTimer = Math.max(0, sharkTimer - dt * 2);
+            }
+
+            if (sharkTimer <= 0) {
+                stalkFin.visible = false;
+                return false;
+            }
+
+            // Fin closes in from behind as the fuse burns down.
+            stalkFin.visible = true;
+            const closeness = smoothstep(0, SHARK_FUSE, sharkTimer);
+            const behind = new THREE.Vector3(0, 0, 1)
+                .applyQuaternion(seagull.quaternion)
+                .multiplyScalar(28 - 23 * closeness);
+            finTarget.set(p.x + behind.x, WATER_LEVEL + 0.15 + Math.sin(time * 0.006) * 0.2, p.z + behind.z);
+            stalkFin.position.lerp(finTarget, 0.08);
+            stalkFin.lookAt(p.x, stalkFin.position.y, p.z);
+
+            // Skimming the waves gets you eaten sooner, but never without warning.
+            const lowAndDeep = deep && p.y < 7;
+            if (sharkTimer > SHARK_FUSE || (lowAndDeep && sharkTimer > 2.0)) {
+                sharkState = 'lunge';
+                lungeT = 0;
+                playerFrozen = true;
+                lungeFrom.set(p.x, WATER_LEVEL - 6, p.z + 6);
+                shark.position.copy(lungeFrom);
+                shark.visible = true;
+            }
+            return true;
+        }
+
+        // --- PLAYER SETBACKS & RESPAWN ---
+        function flashDamage() {
+            dmgOverlay.style.opacity = 0.5;
+            setTimeout(() => { dmgOverlay.style.opacity = 0; }, 200);
+        }
+
+        // Knocked about but not killed: you lose the loot and the combo.
+        function bustPlayer(atPos, message) {
+            if (playerFrozen || respawnGrace > 0) return;
+            if (carriedItem) {
+                seagull.remove(carriedItem.mesh);
+                placeItemOnBeach(carriedItem, atPos.x, atPos.z);
+                scene.add(carriedItem.mesh);
+                carriedItem.active = true;
+                carriedItem = null;
+
+                combo = 1;
+                uiCombo.innerText = combo;
+            }
+            chaos = Math.min(100, chaos + 15);
+            flashDamage();
+            seagull.position.y += 5;
+            if (message) showBanner(message, '#c0392b', 1.4);
+        }
+
+        // Eaten: the round ends and you start again from the nest.
+        function chompPlayer() {
+            if (carriedItem) {
+                seagull.remove(carriedItem.mesh);
+                const spot = getRandomBeachPos();
+                placeItemOnBeach(carriedItem, spot.x, spot.z);
+                scene.add(carriedItem.mesh);
+                carriedItem.active = true;
+                carriedItem = null;
+            }
+            combo = 1;
+            chaos = 0;
+            round++;
+            uiCombo.innerText = combo;
+            uiRound.innerText = round;
+
+            seagull.visible = false;
+            flashDamage();
+            deathSplash.classList.add('show');
+
+            setTimeout(() => {
+                deathSplash.classList.remove('show');
+                respawnAtRock();
+            }, 1400);
+        }
+
+        function respawnAtRock() {
+            seagull.position.set(rockTarget.x, rockTarget.y + 16, rockTarget.z);
+            seagull.rotation.set(0, Math.PI, 0);   // facing back out over the beach
+            seagull.visible = true;
+            playerFrozen = false;
+            respawnGrace = 2.5;
+            sharkTimer = 0;
+            camera.position.set(rockTarget.x, rockTarget.y + 24, rockTarget.z - 22);
+        }
+
+        // --- WARNING BANNER ---
+        let bannerUntil = 0;
+        let bannerPriority = 0;
+        function showBanner(text, color, seconds, priority = 1) {
+            if (gameTime < bannerUntil && priority < bannerPriority) return;
+            warnText.innerText = text;
+            warnText.style.background = color;
+            warnBanner.classList.add('show');
+            bannerUntil = gameTime + seconds;
+            bannerPriority = priority;
         }
 
         // --- INPUT HANDLING ---
@@ -1000,45 +1890,78 @@
         // --- GAME LOOP & LOGIC ---
         const uiScore = document.getElementById('score-val');
         const uiCombo = document.getElementById('combo-val');
+        const uiRound = document.getElementById('round-val');
         const uiChaosFill = document.getElementById('chaos-fill');
         const dmgOverlay = document.getElementById('damage-overlay');
         const safeZonePointer = document.getElementById('safe-zone-pointer');
+        const warnBanner = document.getElementById('warning-banner');
+        const warnText = document.getElementById('warn-text');
+        const deathSplash = document.getElementById('death-splash');
 
         const clock = new THREE.Clock();
         const alertColor = new THREE.Color(0xff3333);
+        const tmpForward = new THREE.Vector3();
 
         function animate() {
             requestAnimationFrame(animate);
             const time = Date.now();
             const delta = clock.getDelta();
 
+            // Framerate-independent clock for the hazard systems. Movement below
+            // stays frame-based so the original flight feel is untouched.
+            const dt = Math.min(delta, 0.05);
+            gameTime += dt;
+            if (respawnGrace > 0) respawnGrace -= dt;
+
             // 1. BIRD MOVEMENT
             // Forward movement
             const speed = 0.5;
-            seagull.translateZ(-speed);
+            if (!playerFrozen) {
+                seagull.translateZ(-speed);
 
-            // Steering (Y-axis rotation)
-            seagull.rotation.y -= pointer.x * 0.06;
+                // Steering (Y-axis rotation)
+                seagull.rotation.y -= pointer.x * 0.06;
 
-            // Pitch & Altitude
-            if (isPointerDown) {
-                seagull.position.y += 0.3;
-                seagull.rotation.x = -0.3; // Pitch up
-                // Flapping animation
+                // Pitch & Altitude
+                if (isPointerDown) {
+                    seagull.position.y += 0.3;
+                    seagull.rotation.x = -0.3; // Pitch up
+                } else {
+                    seagull.position.y -= 0.15; // Gravity/Glide
+                    seagull.rotation.x = 0.15; // Pitch down
+                }
+
+                // Banking (Z-axis rotation based on turning)
+                seagull.rotation.z = -pointer.x * 0.5;
+
+                // Wind gusts shove the bird sideways and nudge its heading, so a
+                // headwind costs ground speed and a crosswind blows you off course.
+                const wind = windAt(seagull.position);
+                if (wind.lengthSq() > 0.02) {
+                    seagull.position.x += wind.x * dt;
+                    seagull.position.z += wind.z * dt;
+                    const fwd = tmpForward.set(0, 0, -1).applyQuaternion(seagull.quaternion);
+                    const cross = fwd.x * wind.z - fwd.z * wind.x;
+                    seagull.rotation.y += cross * 0.012 * dt;
+                    showBanner('WIND GUST!', '#2980b9', 0.3, 1);
+                }
+            }
+
+            // Wings keep animating even while the shark cinematic holds the bird.
+            if (isPointerDown && !playerFrozen) {
                 const flap = Math.sin(time * 0.02) * 0.6;
                 leftWing.rotation.z = 0.12 + flap;
                 rightWing.rotation.z = -0.12 - flap;
+            } else if (playerFrozen) {
+                const panic = Math.sin(time * 0.045) * 0.9;   // frantic flapping
+                leftWing.rotation.z = 0.12 + panic;
+                rightWing.rotation.z = -0.12 - panic;
             } else {
-                seagull.position.y -= 0.15; // Gravity/Glide
-                seagull.rotation.x = 0.15; // Pitch down
                 // Glide: wings held out with a lazy breathing motion
                 const glide = Math.sin(time * 0.002) * 0.06;
                 leftWing.rotation.z = 0.12 + glide;
                 rightWing.rotation.z = -0.12 - glide;
             }
-
-            // Banking (Z-axis rotation based on turning)
-            seagull.rotation.z = -pointer.x * 0.5;
 
             // Boundaries & Clamping
             const groundY = Math.max(terrainHeight(seagull.position.x, seagull.position.z), WATER_LEVEL) + 2;
@@ -1165,31 +2088,15 @@
             humans.forEach(h => {
                 let dist = seagull.position.distanceTo(h.mesh.position);
                 let detectionRadius = 12 + (chaos * 0.15); // Chaos increases detection
+                h.dist = dist;
+                h.alert = dist < detectionRadius;
 
                 if (dist < 4.5) {
                     // BUSTED! Collided with human
-                    if (carriedItem) {
-                        // Drop item
-                        seagull.remove(carriedItem.mesh);
-                        placeItemOnBeach(carriedItem, h.mesh.position.x, h.mesh.position.z);
-                        scene.add(carriedItem.mesh);
-                        carriedItem.active = true;
-                        carriedItem = null;
-
-                        // Reset Combo
-                        combo = 1;
-                        uiCombo.innerText = combo;
-
-                        // Damage Effect
-                        dmgOverlay.style.opacity = 0.5;
-                        setTimeout(() => dmgOverlay.style.opacity = 0, 200);
-
-                        // Push bird up slightly
-                        seagull.position.y += 5;
-                    }
+                    if (carriedItem) bustPlayer(h.mesh.position);
                     h.mesh.position.y = h.baseY; // Reset jump
                 }
-                else if (dist < detectionRadius) {
+                else if (h.alert) {
                     // Alert State
                     h.head.material.color.copy(alertColor); // Red angry face
                     // Comedic jumping panic
@@ -1202,7 +2109,30 @@
                     h.head.material.color.copy(h.skin); // Normal face
                     h.mesh.position.y = h.baseY;
                 }
+
+                // Wind-up and follow-through for a rock throw
+                if (h.throwAnim > 0) {
+                    h.throwAnim -= dt;
+                    h.arms[0].rotation.x = -2.4 * Math.max(0, h.throwAnim) / 0.45;
+                } else if (h.arms[0].rotation.x !== 0) {
+                    h.arms[0].rotation.x = 0;
+                }
             });
+
+            // 8. HAZARDS
+            updateGusts(dt, time);
+            maybeThrowRock();
+            updateRocks(dt);
+            if (updateLifeguards(dt, time)) {
+                showBanner('LIFEGUARD ON YOUR TAIL!', '#e67e22', 0.3, 2);
+            }
+            if (updateShark(dt, time)) {
+                showBanner('DEEP WATER — TURN BACK!', '#c0392b', 0.3, 3);
+            }
+            if (gameTime > bannerUntil) {
+                warnBanner.classList.remove('show');
+                bannerPriority = 0;
+            }
 
             renderer.render(scene, camera);
         }
