@@ -5,71 +5,71 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
     <title>Beach Heist: Seagull Prototype</title>
     <style>
-        body, html { 
-            margin: 0; 
-            padding: 0; 
-            overflow: hidden; 
-            background-color: #87CEEB; 
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
-            touch-action: none; 
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #CFE6F2;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
             user-select: none;
             -webkit-user-select: none;
         }
-        #game-ui { 
-            position: absolute; 
-            top: 0; 
-            left: 0; 
-            width: 100%; 
-            pointer-events: none; 
-            display: flex; 
-            justify-content: space-between; 
-            padding: 15px; 
-            box-sizing: border-box; 
+        #game-ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+            display: flex;
+            justify-content: space-between;
+            padding: 15px;
+            box-sizing: border-box;
             z-index: 10;
         }
-        .panel { 
-            background: rgba(255, 255, 255, 0.9); 
-            padding: 10px 15px; 
-            border-radius: 12px; 
-            font-weight: 900; 
-            font-size: 1.2rem; 
-            box-shadow: 0 6px 12px rgba(0,0,0,0.15); 
+        .panel {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px 15px;
+            border-radius: 12px;
+            font-weight: 900;
+            font-size: 1.2rem;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.15);
             border: 2px solid #fff;
         }
         #score-panel { color: #FF8C00; }
         #combo-panel { color: #32CD32; font-size: 1rem; margin-top: 5px; }
         #chaos-panel { color: #ff3333; text-align: right; }
-        #chaos-bar-bg { 
-            width: 150px; 
-            height: 12px; 
-            background: #eee; 
-            border-radius: 6px; 
-            margin-top: 8px; 
-            overflow: hidden; 
+        #chaos-bar-bg {
+            width: 150px;
+            height: 12px;
+            background: #eee;
+            border-radius: 6px;
+            margin-top: 8px;
+            overflow: hidden;
             border: 2px solid #ccc;
             float: right;
         }
-        #chaos-fill { 
-            width: 0%; 
-            height: 100%; 
-            background: #ff3333; 
-            transition: width 0.2s, background-color 0.2s; 
+        #chaos-fill {
+            width: 0%;
+            height: 100%;
+            background: #ff3333;
+            transition: width 0.2s, background-color 0.2s;
         }
-        #instructions { 
-            position: absolute; 
-            bottom: 25px; 
-            width: 100%; 
-            text-align: center; 
-            pointer-events: none; 
+        #instructions {
+            position: absolute;
+            bottom: 25px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
             z-index: 10;
         }
-        .inst-text { 
-            background: rgba(0, 0, 0, 0.6); 
-            color: #fff; 
-            padding: 12px 24px; 
-            border-radius: 30px; 
-            display: inline-block; 
-            font-size: 1rem; 
+        .inst-text {
+            background: rgba(0, 0, 0, 0.6);
+            color: #fff;
+            padding: 12px 24px;
+            border-radius: 30px;
+            display: inline-block;
+            font-size: 1rem;
             font-weight: bold;
             backdrop-filter: blur(4px);
             border: 1px solid rgba(255,255,255,0.2);
@@ -115,10 +115,10 @@
         </div>
     </div>
 
-    <div id="safe-zone-pointer">↓ DROP AT GREY ROCK ↓</div>
+    <div id="safe-zone-pointer">↓ DROP AT THE NEST ROCK ↓</div>
 
     <div id="instructions">
-        <div class="inst-text">Hold to Flap Up • Steer with Mouse/Touch • Steal Food • Drop on Grey Rock!</div>
+        <div class="inst-text">Hold to Flap Up • Steer with Mouse/Touch • Steal Food • Drop at the Nest Rock!</div>
     </div>
 
     <div id="damage-overlay"></div>
@@ -128,7 +128,7 @@
         let score = 0;
         let combo = 1;
         let chaos = 0;
-        
+
         let carriedItem = null;
         const items = [];
         const humans = [];
@@ -137,198 +137,848 @@
         // --- INPUT STATE ---
         let isPointerDown = false;
         let pointer = { x: 0, y: 0 };
-        
+
+        // --- ART DIRECTION PALETTE (soft N64 low-poly) ---
+        const PAL = {
+            horizon: 0xCFE6F2,
+            skyMid:  0x8FC9EC,
+            skyTop:  0x3E86D0,
+            sandHi:  0xEFDBA6,
+            sandLo:  0xD9BE84,
+            sandWet: 0xB59B6C,
+            seaShallow: 0x63C6C2,
+            seaDeep: 0x2A78AE,
+            rock:    0x9AA3A6,
+            rockDark:0x6E7679,
+            foliage: 0x4C9E4B,
+            trunk:   0x8A6B4A
+        };
+
         // --- THREE.JS SETUP ---
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x87CEEB);
-        scene.fog = new THREE.Fog(0x87CEEB, 50, 150);
+        scene.background = new THREE.Color(PAL.horizon);
+        scene.fog = new THREE.Fog(PAL.horizon, 90, 340);
 
-        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
-        
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1200);
+
         const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         document.body.appendChild(renderer.domElement);
 
+        // --- LOW-POLY HELPERS ---
+
+        // Splits a geometry so every triangle gets its own flat normal.
+        // Lambert shading is per-vertex, so this is what gives us crisp facets
+        // on rocks while organic shapes stay smoothly interpolated.
+        function faceted(geo) {
+            const g = geo.toNonIndexed();
+            g.computeVertexNormals();
+            return g;
+        }
+
+        function smoothstep(e0, e1, x) {
+            const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+            return t * t * (3 - 2 * t);
+        }
+
+        // Paints a geometry with per-vertex colours via a callback, so shapes get
+        // gradients without any textures.
+        function paint(geo, fn) {
+            const pos = geo.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+            const c = new THREE.Color();
+            for (let i = 0; i < pos.count; i++) {
+                c.set(0xffffff);
+                fn(c, pos.getX(i), pos.getY(i), pos.getZ(i), i);
+                colors[i * 3] = c.r;
+                colors[i * 3 + 1] = c.g;
+                colors[i * 3 + 2] = c.b;
+            }
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            return geo;
+        }
+
+        // Nudges vertices around to break up perfect primitives into hand-carved rock.
+        function jitter(geo, amount, seedScale) {
+            const pos = geo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+                const n = Math.sin(x * seedScale) * Math.cos(z * seedScale * 1.3) * Math.sin(y * seedScale * 0.7 + 1.1);
+                pos.setXYZ(i, x * (1 + n * amount), y * (1 + n * amount * 0.7), z * (1 + n * amount));
+            }
+            pos.needsUpdate = true;
+            return geo;
+        }
+
+        const lerpColor = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.min(1, Math.max(0, t)));
+
+        // --- SKY DOME (vertex-gradient, unlit, unfogged) ---
+        const skyGeo = new THREE.SphereGeometry(500, 24, 16);
+        paint(skyGeo, (c, x, y) => {
+            const t = Math.min(1, Math.max(0, (y / 500 + 0.2) / 1.2));
+            if (t < 0.4) c.copy(lerpColor(PAL.horizon, PAL.skyMid, t / 0.4));
+            else c.copy(lerpColor(PAL.skyMid, PAL.skyTop, (t - 0.4) / 0.6));
+        });
+        const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({
+            vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false
+        }));
+        scene.add(sky);
+
         // --- LIGHTING ---
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
-        hemiLight.position.set(0, 50, 0);
+        // Warm low sun + cool sky bounce keeps the flat-shaded facets readable.
+        const hemiLight = new THREE.HemisphereLight(0xBFE6FF, 0xE0C08A, 0.62);
+        hemiLight.position.set(0, 60, 0);
         scene.add(hemiLight);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(50, 80, 20);
+        const dirLight = new THREE.DirectionalLight(0xFFF0D2, 0.85);
+        dirLight.position.set(60, 90, 30);
         dirLight.castShadow = true;
-        dirLight.shadow.camera.top = 100;
-        dirLight.shadow.camera.bottom = -100;
-        dirLight.shadow.camera.left = -100;
-        dirLight.shadow.camera.right = 100;
+        dirLight.shadow.camera.top = 120;
+        dirLight.shadow.camera.bottom = -120;
+        dirLight.shadow.camera.left = -120;
+        dirLight.shadow.camera.right = 120;
         dirLight.shadow.camera.near = 0.1;
-        dirLight.shadow.camera.far = 200;
-        dirLight.shadow.mapSize.width = 1024;
-        dirLight.shadow.mapSize.height = 1024;
+        dirLight.shadow.camera.far = 260;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.bias = -0.0009;
         scene.add(dirLight);
 
-        // --- ENVIRONMENT ---
-        // Sand
-        const sandGeo = new THREE.PlaneGeometry(300, 300);
-        const sandMat = new THREE.MeshLambertMaterial({ color: 0xF4D03F });
-        const sand = new THREE.Mesh(sandGeo, sandMat);
+        // --- TERRAIN ---
+        // Single height field everything else is placed against.
+        function terrainHeight(x, z) {
+            let h = Math.sin(x * 0.045) * Math.cos(z * 0.038) * 1.15;
+            h += Math.sin(x * 0.11 + 2.3) * 0.4;
+            h += Math.cos(z * 0.13 - 1.1) * 0.35;
+            h -= smoothstep(-12, 70, z) * 7.5;          // slopes down into the sea
+            h -= smoothstep(40, 220, z) * 14;           // keeps dropping offshore, so the
+                                                        // shoreline crosses cleanly at every x
+            h += Math.sin(x * 0.018 + 0.6) * Math.cos(z * 0.021 - 0.4) * 2.4;  // long dune rolls
+            h += smoothstep(-40, -150, z) * 9;          // dunes rising behind the beach
+            h += smoothstep(70, 150, Math.abs(x)) * 7;  // headlands to either side
+            // Soft berm: keeps the dry beach above the waterline so dune dips
+            // never pool into stray puddles of sea.
+            const berm = 1.5 * (1 - smoothstep(-6, 26, z));
+            if (h < berm) h = berm - (berm - h) * 0.18;
+            return h;
+        }
+
+        const sandGeo = new THREE.PlaneGeometry(400, 400, 72, 72);
+        {
+            const pos = sandGeo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                // Plane is still in XY here; Z becomes world height after the rotation below.
+                pos.setZ(i, terrainHeight(pos.getX(i), -pos.getY(i)));
+            }
+            pos.needsUpdate = true;
+        }
+        sandGeo.computeVertexNormals();
+        paint(sandGeo, (c, x, y, z) => {
+            const worldZ = -y, height = z;
+            const wet = smoothstep(2.2, -1.0, height);            // darker sand near the tideline
+            const dune = smoothstep(-1.0, 4.0, height);
+            c.copy(lerpColor(PAL.sandLo, PAL.sandHi, dune));
+            c.lerp(new THREE.Color(PAL.sandWet), wet * 0.85);
+            // subtle grain so big flat spans aren't a single dead colour
+            const grain = Math.sin(x * 0.31) * Math.cos(worldZ * 0.27) * 0.035;
+            c.offsetHSL(0, 0, grain);
+        });
+        const sand = new THREE.Mesh(sandGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
         sand.rotation.x = -Math.PI / 2;
         sand.receiveShadow = true;
         scene.add(sand);
 
-        // Water
-        const waterGeo = new THREE.PlaneGeometry(300, 150);
-        const waterMat = new THREE.MeshLambertMaterial({ color: 0x3498DB, transparent: true, opacity: 0.9 });
-        const water = new THREE.Mesh(waterGeo, waterMat);
+        // --- WATER ---
+        const WATER_LEVEL = 0;
+        // Deliberately far larger than the fog reach, so the plane's own edge is
+        // never visible as a seam against the horizon.
+        const WATER_Z = 330;
+        const waterGeo = new THREE.PlaneGeometry(1600, 1000, 48, 30);
+        paint(waterGeo, (c, x, y) => {
+            const worldZ = -y + WATER_Z;
+            c.copy(lerpColor(PAL.seaShallow, PAL.seaDeep, smoothstep(10, 190, worldZ)));
+        });
+        const water = new THREE.Mesh(waterGeo, new THREE.MeshLambertMaterial({
+            vertexColors: true, transparent: true, opacity: 0.88
+        }));
         water.rotation.x = -Math.PI / 2;
-        water.position.set(0, 0.2, 100);
-        water.receiveShadow = true;
+        water.position.set(0, WATER_LEVEL, WATER_Z);
         scene.add(water);
+        const waterBase = waterGeo.attributes.position.array.slice();
 
-        // Safe Zone (Big Grey Rock)
-        const rockGeo = new THREE.BoxGeometry(25, 15, 25);
-        const rockMat = new THREE.MeshLambertMaterial({ color: 0x7F8C8D });
-        const rock = new THREE.Mesh(rockGeo, rockMat);
-        rock.position.set(0, 7.5, -90);
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        scene.add(rock);
-
-        // --- PLAYER (SEAGULL) ---
-        const seagull = new THREE.Group();
-        
-        // Body
-        const bodyGeo = new THREE.ConeGeometry(0.8, 2.5, 8);
-        bodyGeo.rotateX(Math.PI / 2);
-        const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-        const body = new THREE.Mesh(bodyGeo, bodyMat);
-        body.castShadow = true;
-        seagull.add(body);
-
-        // Wings
-        const wingGeo = new THREE.BoxGeometry(4.5, 0.1, 1.2);
-        const wingMat = new THREE.MeshLambertMaterial({ color: 0xeeeeee });
-        const wings = new THREE.Mesh(wingGeo, wingMat);
-        wings.position.set(0, 0.2, 0);
-        wings.castShadow = true;
-        seagull.add(wings);
-
-        // Beak
-        const beakGeo = new THREE.ConeGeometry(0.2, 0.8, 4);
-        beakGeo.rotateX(Math.PI / 2);
-        const beakMat = new THREE.MeshLambertMaterial({ color: 0xF39C12 });
-        const beak = new THREE.Mesh(beakGeo, beakMat);
-        beak.position.set(0, 0.1, -1.5);
-        beak.castShadow = true;
-        seagull.add(beak);
-
-        seagull.position.set(0, 15, 0);
-        scene.add(seagull);
-
-        // --- PROCEDURAL GENERATION ---
-        
-        // Helper to get random beach position
-        function getRandomBeachPos() {
-            return {
-                x: (Math.random() - 0.5) * 160,
-                z: (Math.random() - 0.5) * 100 - 10
-            };
+        // --- SURF ---
+        // Finds where the terrain crosses the waterline for a given x, so the foam
+        // can follow the actual curve of the shore instead of sitting on a straight line.
+        function shorelineZ(x) {
+            let prev = terrainHeight(x, -20);
+            for (let z = -18; z <= 200; z += 2) {
+                const h = terrainHeight(x, z);
+                if (prev > 0 && h <= 0) {
+                    let lo = z - 2, hi = z;
+                    for (let i = 0; i < 16; i++) {
+                        const mid = (lo + hi) / 2;
+                        if (terrainHeight(x, mid) > 0) lo = mid; else hi = mid;
+                    }
+                    return (lo + hi) / 2;
+                }
+                prev = h;
+            }
+            return null;
         }
 
-        // Umbrellas
-        const umbrellaColors = [0xE74C3C, 0x3498DB, 0x2ECC71, 0x9B59B6];
-        for (let i = 0; i < 15; i++) {
+        // Ribbon of triangles hugging the shoreline curve.
+        function buildFoamGeometry(inset, outset) {
+            const verts = [];
+            let prevX = null, prevZ = null;
+            // Wobbles the seaward edge so the band scallops like surf instead of
+            // tracing a clean parallel curve.
+            const swell = x => outset * (0.55 + 0.7 * Math.abs(Math.sin(x * 0.13)));
+            for (let x = -230; x <= 230; x += 5) {
+                const z = shorelineZ(x);
+                if (z !== null && prevZ !== null) {
+                    const aIn = [prevX, 0, prevZ - inset], aOut = [prevX, 0, prevZ + swell(prevX)];
+                    const bIn = [x, 0, z - inset],         bOut = [x, 0, z + swell(x)];
+                    verts.push(...aIn, ...aOut, ...bOut);
+                    verts.push(...aIn, ...bOut, ...bIn);
+                }
+                prevX = x; prevZ = z;
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        // Two overlapping bands fake a soft gradient without needing per-vertex alpha.
+        const foam = new THREE.Group();
+        const foamInner = new THREE.Mesh(buildFoamGeometry(2.5, 5), new THREE.MeshBasicMaterial({
+            color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false
+        }));
+        const foamOuter = new THREE.Mesh(buildFoamGeometry(6, 14), new THREE.MeshBasicMaterial({
+            color: 0xffffff, transparent: true, opacity: 0.13, depthWrite: false
+        }));
+        foam.add(foamOuter, foamInner);
+        foam.position.y = WATER_LEVEL + 0.15;
+        scene.add(foam);
+
+        // --- ROCK FACTORY ---
+        const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+        function makeRock(radius, detail, squash) {
+            const geo = faceted(jitter(new THREE.IcosahedronGeometry(radius, detail), 0.28, 0.55 / radius));
+            geo.scale(1, squash, 1);
+            paint(geo, (c, x, y) => {
+                // Sun-facing tops lighter, crevices darker — reads as carved stone.
+                c.copy(lerpColor(PAL.rockDark, PAL.rock, smoothstep(-radius * squash, radius * squash, y)));
+                c.offsetHSL(0, 0, Math.sin(x * 0.9) * 0.03);
+            });
+            const m = new THREE.Mesh(geo, rockMat);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            return m;
+        }
+
+        // --- SAFE ZONE (NEST ROCK) ---
+        const rock = new THREE.Group();
+        const rockBaseY = terrainHeight(0, -90);
+        {
+            // Flatten the summit into a plateau so the nest has somewhere to sit.
+            const PLATEAU = 14;
+            const main = makeRock(13, 1, 1.05);
+            {
+                const p = main.geometry.attributes.position;
+                for (let i = 0; i < p.count; i++) {
+                    if (p.getY(i) > PLATEAU) p.setY(i, PLATEAU);
+                }
+                p.needsUpdate = true;
+                main.geometry.computeVertexNormals();
+            }
+            main.position.y = 6;
+            rock.add(main);
+            const summitY = main.position.y + PLATEAU;
+
+            const shoulder = makeRock(7, 1, 0.9);
+            shoulder.position.set(9, 2.5, 4);
+            rock.add(shoulder);
+
+            const shoulder2 = makeRock(5.5, 1, 0.8);
+            shoulder2.position.set(-10, 1.5, -3);
+            rock.add(shoulder2);
+
+            // Driftwood nest on the summit marks the drop-off.
+            const nestGeo = faceted(new THREE.TorusGeometry(3.6, 1.1, 5, 12));
+            paint(nestGeo, (c, x, y, z) => c.copy(lerpColor(0x6B4A2E, 0xA97E4F, smoothstep(-1.2, 1.2, y))));
+            const nest = new THREE.Mesh(nestGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            nest.rotation.x = Math.PI / 2;
+            nest.position.y = summitY + 0.6;
+            nest.castShadow = true;
+            rock.add(nest);
+
+            const eggMat = new THREE.MeshLambertMaterial({ color: 0xF3E7CE });
+            for (let i = 0; i < 3; i++) {
+                const egg = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), eggMat);
+                egg.scale.set(1, 1.25, 1);
+                const a = (i / 3) * Math.PI * 2;
+                egg.position.set(Math.cos(a) * 1.4, summitY + 0.9, Math.sin(a) * 1.4);
+                egg.castShadow = true;
+                rock.add(egg);
+            }
+        }
+        rock.position.set(0, rockBaseY, -90);
+        scene.add(rock);
+        // Gameplay reference point: the nest itself, not the group origin.
+        const rockTarget = new THREE.Vector3(0, rockBaseY + 8, -90);
+
+        // --- DISTANT HEADLANDS ---
+        for (let i = 0; i < 9; i++) {
+            const a = -Math.PI * 0.15 + (i / 8) * Math.PI * 1.3;
+            const r = 235 + Math.random() * 45;
+            const hill = makeRock(22 + Math.random() * 18, 0, 0.55);
+            hill.position.set(Math.cos(a) * r, -4, Math.sin(a) * r - 60);
+            hill.castShadow = false;
+            hill.receiveShadow = false;
+            scene.add(hill);
+        }
+
+        // --- CLOUDS ---
+        const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x33465C });
+        for (let i = 0; i < 14; i++) {
+            const cloud = new THREE.Group();
+            const puffs = 3 + Math.floor(Math.random() * 3);
+            for (let p = 0; p < puffs; p++) {
+                const r = 6 + Math.random() * 7;
+                const puff = new THREE.Mesh(faceted(new THREE.IcosahedronGeometry(r, 1)), cloudMat);
+                puff.position.set((p - puffs / 2) * 7 + Math.random() * 3, Math.random() * 3, Math.random() * 5);
+                puff.scale.y = 0.55;
+                cloud.add(puff);
+            }
+            const a = Math.random() * Math.PI * 2, r = 90 + Math.random() * 180;
+            cloud.position.set(Math.cos(a) * r, 62 + Math.random() * 34, Math.sin(a) * r);
+            scene.add(cloud);
+        }
+
+        // --- SEAGULL FACTORY ---
+        // Wings are single low-poly shapes with a vertex-colour gradient into the
+        // black tips, which is far softer than a boxy plank.
+        function makeWingGeometry() {
+            const s = new THREE.Shape();
+            s.moveTo(0, -0.72);
+            s.quadraticCurveTo(1.4, -1.25, 2.8, -0.78);
+            s.quadraticCurveTo(3.6, -0.46, 3.85, 0.08);
+            s.quadraticCurveTo(3.0, 0.72, 1.5, 1.05);
+            s.quadraticCurveTo(0.7, 1.18, 0, 0.82);
+            s.lineTo(0, -0.72);
+            const geo = new THREE.ShapeGeometry(s, 6);
+            geo.rotateX(-Math.PI / 2);
+            paint(geo, (c, x) => {
+                c.copy(lerpColor(0xE9EDF0, 0xB9C3CA, smoothstep(0.4, 2.4, x)));
+                c.lerp(new THREE.Color(0x33383D), smoothstep(2.7, 3.6, x));
+            });
+            return geo;
+        }
+
+        function makeTailGeometry() {
+            const s = new THREE.Shape();
+            s.moveTo(-0.75, 0);
+            s.quadraticCurveTo(-0.55, 1.5, -0.18, 1.85);
+            s.lineTo(0.18, 1.85);
+            s.quadraticCurveTo(0.55, 1.5, 0.75, 0);
+            s.lineTo(-0.75, 0);
+            const geo = new THREE.ShapeGeometry(s, 4);
+            geo.rotateX(-Math.PI / 2);
+            paint(geo, (c, x, y, z) => c.copy(lerpColor(0xF2F4F6, 0xC8D0D6, smoothstep(0, 1.8, z))));
+            return geo;
+        }
+
+        const featherMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        const gullBodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+        function createSeagull() {
+            const g = new THREE.Group();
+
+            // Smooth tapered body — sphere stretched along the flight axis.
+            const bodyGeo = new THREE.SphereGeometry(1, 12, 9);
+            bodyGeo.scale(0.72, 0.78, 1.55);
+            paint(bodyGeo, (c, x, y, z) => {
+                c.copy(lerpColor(0xFFFFFF, 0xB9C4CB, smoothstep(-0.2, 0.75, y)));  // grey mantle on top
+                c.lerp(new THREE.Color(0xFFFFFF), smoothstep(0.2, -1.2, z) * 0.5);
+            });
+            const body = new THREE.Mesh(bodyGeo, gullBodyMat);
+            body.castShadow = true;
+            g.add(body);
+
+            const headGeo = new THREE.SphereGeometry(0.52, 10, 8);
+            paint(headGeo, (c) => c.set(0xFFFFFF));
+            const head = new THREE.Mesh(headGeo, gullBodyMat);
+            head.position.set(0, 0.5, -1.15);
+            head.castShadow = true;
+            g.add(head);
+
+            const beakGeo = new THREE.ConeGeometry(0.17, 0.85, 7);
+            beakGeo.rotateX(-Math.PI / 2);
+            paint(beakGeo, (c, x, y, z) => c.copy(lerpColor(0xF6B93B, 0xE8622A, smoothstep(0.1, -0.45, z))));
+            const beak = new THREE.Mesh(beakGeo, gullBodyMat);
+            beak.position.set(0, 0.42, -1.75);
+            beak.castShadow = true;
+            g.add(beak);
+
+            const eyeGeo = new THREE.SphereGeometry(0.1, 6, 5);
+            const eyeMat = new THREE.MeshLambertMaterial({ color: 0x1B1F22 });
+            [-1, 1].forEach(s => {
+                const eye = new THREE.Mesh(eyeGeo, eyeMat);
+                eye.position.set(0.3 * s, 0.62, -1.4);
+                g.add(eye);
+            });
+
+            const wingGeo = makeWingGeometry();
+            const leftWing = new THREE.Group();
+            const lw = new THREE.Mesh(wingGeo, featherMat);
+            lw.castShadow = true;
+            leftWing.add(lw);
+            leftWing.position.set(0.35, 0.28, -0.1);
+            leftWing.rotation.z = 0.12;   // slight dihedral
+            g.add(leftWing);
+
+            const rightWing = new THREE.Group();
+            const rw = new THREE.Mesh(wingGeo, featherMat);
+            rw.castShadow = true;
+            rightWing.add(rw);
+            rightWing.scale.x = -1;
+            rightWing.position.set(-0.35, 0.28, -0.1);
+            rightWing.rotation.z = -0.12;
+            g.add(rightWing);
+
+            const tail = new THREE.Mesh(makeTailGeometry(), featherMat);
+            tail.position.set(0, 0.18, 1.35);
+            tail.castShadow = true;
+            g.add(tail);
+
+            return { group: g, leftWing, rightWing, head };
+        }
+
+        const gull = createSeagull();
+        const seagull = gull.group;
+        const leftWing = gull.leftWing;
+        const rightWing = gull.rightWing;
+        seagull.position.set(0, 18, 0);
+        scene.add(seagull);
+
+        // Background flock for depth — purely decorative, no collision.
+        const flock = [];
+        for (let i = 0; i < 8; i++) {
+            const b = createSeagull();
+            b.group.scale.setScalar(0.75);
+            b.group.traverse(o => { o.castShadow = false; });
+            scene.add(b.group);
+            flock.push({
+                bird: b,
+                radius: 70 + Math.random() * 110,
+                height: 34 + Math.random() * 26,
+                angle: Math.random() * Math.PI * 2,
+                speed: 0.0016 + Math.random() * 0.0016,
+                phase: Math.random() * Math.PI * 2
+            });
+        }
+
+        // --- PROCEDURAL GENERATION ---
+
+        // Helper to get random beach position (kept clear of the sea and the nest rock)
+        function getRandomBeachPos() {
+            let x, z, tries = 0;
+            do {
+                x = (Math.random() - 0.5) * 150;
+                z = -8 - Math.random() * 68;
+                tries++;
+            } while (tries < 12 && Math.hypot(x, z + 90) < 24);
+            return { x, z };
+        }
+
+        // Umbrellas — drooping lathe canopy with vertex-coloured stripes.
+        const umbrellaColors = [0xE74C3C, 0x3498DB, 0x2ECC71, 0x9B59B6, 0xF39C12];
+        const poleMat = new THREE.MeshLambertMaterial({ color: 0xECF0F1 });
+        for (let i = 0; i < 16; i++) {
             const group = new THREE.Group();
-            
-            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 6), new THREE.MeshLambertMaterial({color: 0xecf0f1}));
-            pole.position.y = 3;
+
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 6.4, 8), poleMat);
+            pole.position.y = 3.2;
             pole.castShadow = true;
             group.add(pole);
-            
-            const color = umbrellaColors[Math.floor(Math.random() * umbrellaColors.length)];
-            const top = new THREE.Mesh(new THREE.ConeGeometry(4, 1.5, 12), new THREE.MeshLambertMaterial({color: color}));
-            top.position.y = 6;
-            top.castShadow = true;
-            group.add(top);
+
+            const profile = [];
+            const SEG = 6;
+            for (let p = 0; p <= SEG; p++) {
+                const t = p / SEG;
+                profile.push(new THREE.Vector2(t * 4.2 + 0.05, 1.5 - t * t * 1.45));
+            }
+            const RADIAL = 12;
+            const canopyGeo = new THREE.LatheGeometry(profile, RADIAL);
+            const colA = new THREE.Color(umbrellaColors[Math.floor(Math.random() * umbrellaColors.length)]);
+            const colB = new THREE.Color(0xFDFEFE);
+            const rows = profile.length;
+            paint(canopyGeo, (c, x, y, z, idx) => {
+                // LatheGeometry lays vertices out row-major per radial segment.
+                const segIndex = Math.floor(idx / rows);
+                c.copy(segIndex % 2 === 0 ? colA : colB);
+                c.offsetHSL(0, 0, smoothstep(0, 1.5, y) * 0.06);
+            });
+            const canopy = new THREE.Mesh(canopyGeo, new THREE.MeshLambertMaterial({
+                vertexColors: true, side: THREE.DoubleSide
+            }));
+            canopy.position.y = 5.4;
+            canopy.castShadow = true;
+            group.add(canopy);
+
+            const finial = new THREE.Mesh(new THREE.SphereGeometry(0.22, 7, 5), poleMat);
+            finial.position.y = 7.05;
+            group.add(finial);
 
             const pos = getRandomBeachPos();
-            group.position.set(pos.x, 0, pos.z);
+            group.position.set(pos.x, terrainHeight(pos.x, pos.z), pos.z);
+            group.rotation.y = Math.random() * Math.PI;
             scene.add(group);
             umbrellas.push(group);
         }
 
-        // Humans
+        // Beach towels — flat striped planes hugging the sand.
+        for (let i = 0; i < 18; i++) {
+            const towelGeo = new THREE.PlaneGeometry(3.6, 2.4, 5, 1);
+            const t1 = new THREE.Color().setHSL(Math.random(), 0.65, 0.55);
+            const t2 = t1.clone().offsetHSL(0.08, 0, 0.22);
+            paint(towelGeo, (c, x) => c.copy(Math.floor((x + 1.8) / 0.72) % 2 === 0 ? t1 : t2));
+            const towel = new THREE.Mesh(towelGeo, new THREE.MeshLambertMaterial({
+                vertexColors: true, side: THREE.DoubleSide
+            }));
+            towel.rotation.x = -Math.PI / 2;
+            towel.rotation.z = Math.random() * Math.PI;
+            const pos = getRandomBeachPos();
+            towel.position.set(pos.x, terrainHeight(pos.x, pos.z) + 0.05, pos.z);
+            towel.receiveShadow = true;
+            scene.add(towel);
+        }
+
+        // Palm trees — curved trunk built from tapered segments, drooping frond blades.
+        const trunkMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+        const frondMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+
+        function makeFrondGeometry() {
+            const s = new THREE.Shape();
+            s.moveTo(0, -0.24);
+            s.quadraticCurveTo(2.6, -1.65, 6.3, -0.38);
+            s.quadraticCurveTo(6.85, 0, 6.3, 0.38);
+            s.quadraticCurveTo(2.6, 1.65, 0, 0.24);
+            const geo = new THREE.ShapeGeometry(s, 6);
+            geo.rotateX(-Math.PI / 2);
+            paint(geo, (c, x) => c.copy(lerpColor(0x2F7A38, 0x7FC85B, smoothstep(0, 6, x))));
+            return geo;
+        }
+        const frondGeo = makeFrondGeometry();
+
+        function makePalm() {
+            const g = new THREE.Group();
+            const segs = 7, segH = 1.7;
+            let y = 0, x = 0, lean = 0;
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            for (let i = 0; i < segs; i++) {
+                const r1 = 0.46 - i * 0.036, r2 = 0.46 - (i + 1) * 0.036;
+                const geo = new THREE.CylinderGeometry(r2, r1, segH, 7, 1);
+                paint(geo, (c, vx, vy) => {
+                    c.copy(lerpColor(0x6E5236, 0xA9885E, smoothstep(-0.5, 0.5, vy)));
+                    c.offsetHSL(0, 0, Math.sin(vx * 9) * 0.03);
+                });
+                const seg = new THREE.Mesh(geo, trunkMat);
+                lean += 0.035 * dir;
+                x += Math.sin(lean) * segH;
+                y += Math.cos(lean) * segH;
+                seg.position.set(x - Math.sin(lean) * segH * 0.5, y - Math.cos(lean) * segH * 0.5, 0);
+                seg.rotation.z = -lean;
+                seg.castShadow = true;
+                g.add(seg);
+            }
+
+            const crown = new THREE.Group();
+            crown.position.set(x, y, 0);
+            crown.rotation.z = -lean;
+            const fronds = 9;
+            for (let f = 0; f < fronds; f++) {
+                const frond = new THREE.Mesh(frondGeo, frondMat);
+                frond.rotation.y = (f / fronds) * Math.PI * 2 + Math.random() * 0.2;
+                frond.rotation.z = -0.15 - Math.random() * 0.35;   // droop
+                frond.castShadow = true;
+                crown.add(frond);
+            }
+            const coconutMat = new THREE.MeshLambertMaterial({ color: 0x5B4326 });
+            for (let cN = 0; cN < 3; cN++) {
+                const nut = new THREE.Mesh(new THREE.SphereGeometry(0.35, 7, 5), coconutMat);
+                const a = Math.random() * Math.PI * 2;
+                nut.position.set(Math.cos(a) * 0.6, -0.35, Math.sin(a) * 0.6);
+                crown.add(nut);
+            }
+            g.add(crown);
+            return g;
+        }
+
+        for (let i = 0; i < 11; i++) {
+            const palm = makePalm();
+            const x = (Math.random() - 0.5) * 190;
+            const z = -70 - Math.random() * 55;
+            palm.position.set(x, terrainHeight(x, z), z);
+            palm.rotation.y = Math.random() * Math.PI * 2;
+            scene.add(palm);
+        }
+
+        // Scattered shoreline boulders
+        for (let i = 0; i < 22; i++) {
+            const r = 0.8 + Math.random() * 2.4;
+            const b = makeRock(r, 0, 0.7 + Math.random() * 0.4);
+            const x = (Math.random() - 0.5) * 260;
+            const z = -110 + Math.random() * 150;
+            b.position.set(x, terrainHeight(x, z) + r * 0.25, z);
+            b.rotation.y = Math.random() * Math.PI;
+            scene.add(b);
+        }
+
+        // --- HUMANS ---
+        const skinTones = [0xF2D2B0, 0xE0B48C, 0xC68C63, 0x8D5A3B, 0x5E3A26, 0xFFDCB5];
+        const limbMatCache = {};
+        function skinMaterial(hex) {
+            if (!limbMatCache[hex]) limbMatCache[hex] = new THREE.MeshLambertMaterial({ color: hex });
+            return limbMatCache[hex];
+        }
+
         for (let i = 0; i < 20; i++) {
             const group = new THREE.Group();
-            
-            const bodyColor = new THREE.Color().setHSL(Math.random(), 0.8, 0.5);
-            const hBody = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 2.5), new THREE.MeshLambertMaterial({color: bodyColor}));
-            hBody.position.y = 1.25;
-            hBody.castShadow = true;
-            group.add(hBody);
 
-            const head = new THREE.Mesh(new THREE.SphereGeometry(0.5), new THREE.MeshLambertMaterial({color: 0xFFDCB5}));
-            head.position.y = 3;
+            const skin = new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]);
+            const swimColor = new THREE.Color().setHSL(Math.random(), 0.72, 0.52);
+            const limbMat = skinMaterial(skin.getHex());
+
+            // Rounded torso: a stretched sphere reads much softer than a cylinder.
+            const torsoGeo = new THREE.SphereGeometry(0.62, 10, 8);
+            torsoGeo.scale(1, 1.35, 0.75);
+            const torso = new THREE.Mesh(torsoGeo, limbMat);
+            torso.position.y = 2.05;
+            torso.castShadow = true;
+            group.add(torso);
+
+            const shortsGeo = new THREE.SphereGeometry(0.6, 10, 6, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55);
+            shortsGeo.scale(1.06, 1.1, 0.82);
+            const shorts = new THREE.Mesh(shortsGeo, new THREE.MeshLambertMaterial({ color: swimColor }));
+            shorts.position.y = 1.62;
+            shorts.castShadow = true;
+            group.add(shorts);
+
+            const legGeo = new THREE.CylinderGeometry(0.17, 0.14, 1.5, 7);
+            [-1, 1].forEach(s => {
+                const leg = new THREE.Mesh(legGeo, limbMat);
+                leg.position.set(0.24 * s, 0.78, 0);
+                leg.castShadow = true;
+                group.add(leg);
+            });
+
+            const armGeo = new THREE.CylinderGeometry(0.14, 0.12, 1.45, 7);
+            [-1, 1].forEach(s => {
+                const arm = new THREE.Mesh(armGeo, limbMat);
+                arm.position.set(0.7 * s, 2.15, 0);
+                arm.rotation.z = 0.28 * s;
+                arm.castShadow = true;
+                group.add(arm);
+            });
+
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.3, 7), limbMat);
+            neck.position.y = 2.85;
+            group.add(neck);
+
+            // Head keeps its own material — the alert state recolours it.
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.46, 10, 8),
+                new THREE.MeshLambertMaterial({ color: skin.getHex() })
+            );
+            head.position.y = 3.2;
             head.castShadow = true;
             group.add(head);
 
+            const hairGeo = new THREE.SphereGeometry(0.48, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62);
+            const hair = new THREE.Mesh(hairGeo, new THREE.MeshLambertMaterial({
+                color: new THREE.Color().setHSL(0.08 + Math.random() * 0.05, 0.45, 0.12 + Math.random() * 0.35)
+            }));
+            hair.position.y = 3.2;
+            hair.rotation.z = (Math.random() - 0.5) * 0.2;
+            hair.castShadow = true;
+            group.add(hair);
+
             const pos = getRandomBeachPos();
-            group.position.set(pos.x, 0, pos.z);
+            const baseY = terrainHeight(pos.x, pos.z);
+            group.position.set(pos.x, baseY, pos.z);
+            group.rotation.y = Math.random() * Math.PI * 2;
             scene.add(group);
-            
+
             humans.push({
                 mesh: group,
                 head: head,
-                baseY: 0,
+                skin: skin,
+                baseY: baseY,
                 alertTimer: 0
             });
         }
 
-        // Items (Food & Accessories)
+        // --- ITEMS (FOOD & ACCESSORIES) ---
+        function buildFries() {
+            const g = new THREE.Group();
+            const cartonGeo = new THREE.CylinderGeometry(0.44, 0.3, 0.85, 6);
+            paint(cartonGeo, (c, x, y) => c.copy(lerpColor(0xC0392B, 0xE74C3C, smoothstep(-0.4, 0.4, y))));
+            const carton = new THREE.Mesh(cartonGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            carton.castShadow = true;
+            g.add(carton);
+            const fryMat = new THREE.MeshLambertMaterial({ color: 0xF7CE58 });
+            for (let i = 0; i < 5; i++) {
+                const fry = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 5), fryMat);
+                const a = (i / 5) * Math.PI * 2;
+                fry.position.set(Math.cos(a) * 0.2, 0.65, Math.sin(a) * 0.2);
+                fry.rotation.z = Math.cos(a) * 0.28;
+                fry.rotation.x = -Math.sin(a) * 0.28;
+                fry.castShadow = true;
+                g.add(fry);
+            }
+            return g;
+        }
+
+        function buildBurger() {
+            const g = new THREE.Group();
+            const bunTop = new THREE.Mesh(
+                new THREE.SphereGeometry(0.55, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                new THREE.MeshLambertMaterial({ color: 0xD9A05B })
+            );
+            bunTop.scale.y = 0.75;
+            bunTop.position.y = 0.28;
+            bunTop.castShadow = true;
+            g.add(bunTop);
+
+            const lettuce = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.55, 0.12, 10), new THREE.MeshLambertMaterial({ color: 0x7CC24E }));
+            lettuce.position.y = 0.2;
+            g.add(lettuce);
+
+            const patty = new THREE.Mesh(new THREE.CylinderGeometry(0.53, 0.53, 0.22, 10), new THREE.MeshLambertMaterial({ color: 0x6B3E22 }));
+            patty.position.y = 0.03;
+            patty.castShadow = true;
+            g.add(patty);
+
+            const bunBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.46, 0.24, 10), new THREE.MeshLambertMaterial({ color: 0xC98F4B }));
+            bunBottom.position.y = -0.18;
+            bunBottom.castShadow = true;
+            g.add(bunBottom);
+            return g;
+        }
+
+        function buildIceCream() {
+            const g = new THREE.Group();
+            const coneGeo = new THREE.ConeGeometry(0.34, 0.95, 8);
+            paint(coneGeo, (c, x, y) => c.copy(lerpColor(0xB07A3C, 0xE0B776, smoothstep(-0.5, 0.5, y))));
+            const cone = new THREE.Mesh(coneGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            cone.rotation.z = Math.PI;
+            cone.position.y = -0.1;
+            cone.castShadow = true;
+            g.add(cone);
+            const scoopColors = [0xF5D6E0, 0xFFF2C2, 0xC9A0DC];
+            for (let i = 0; i < 2; i++) {
+                const scoop = new THREE.Mesh(
+                    new THREE.IcosahedronGeometry(0.34 - i * 0.06, 1),
+                    new THREE.MeshLambertMaterial({ color: scoopColors[(i + Math.floor(Math.random() * 3)) % 3] })
+                );
+                scoop.position.y = 0.45 + i * 0.42;
+                scoop.castShadow = true;
+                g.add(scoop);
+            }
+            return g;
+        }
+
+        function buildHat() {
+            const g = new THREE.Group();
+            const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.09, 14), new THREE.MeshLambertMaterial({ color: 0xE8D08A }));
+            brim.castShadow = true;
+            g.add(brim);
+            const crown = new THREE.Mesh(
+                new THREE.SphereGeometry(0.48, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                new THREE.MeshLambertMaterial({ color: 0xDCC178 })
+            );
+            crown.scale.y = 0.85;
+            crown.position.y = 0.04;
+            crown.castShadow = true;
+            g.add(crown);
+            const band = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.07, 5, 12), new THREE.MeshLambertMaterial({ color: 0xC0392B }));
+            band.rotation.x = Math.PI / 2;
+            band.position.y = 0.1;
+            g.add(band);
+            return g;
+        }
+
+        function buildSoda() {
+            const g = new THREE.Group();
+            const cupGeo = new THREE.CylinderGeometry(0.36, 0.26, 1.0, 10);
+            paint(cupGeo, (c, x, y) => c.copy(lerpColor(0xD64541, 0xF7F7F7, smoothstep(-0.5, 0.35, y))));
+            const cup = new THREE.Mesh(cupGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+            cup.castShadow = true;
+            g.add(cup);
+            const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.1, 10), new THREE.MeshLambertMaterial({ color: 0xE8E8E8 }));
+            lid.position.y = 0.52;
+            g.add(lid);
+            const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 6), new THREE.MeshLambertMaterial({ color: 0xF39C12 }));
+            straw.position.set(0.08, 0.9, 0);
+            straw.rotation.z = 0.22;
+            g.add(straw);
+            return g;
+        }
+
         const itemTypes = [
-            { name: 'fries', color: 0xF1C40F, geo: new THREE.BoxGeometry(0.6, 0.8, 0.6), pts: 10 },
-            { name: 'burger', color: 0xD35400, geo: new THREE.CylinderGeometry(0.5, 0.5, 0.6, 8), pts: 10 },
-            { name: 'hat', color: 0x8E44AD, geo: new THREE.ConeGeometry(0.6, 0.6, 8), pts: 5 }
+            { name: 'fries',    build: buildFries,    pts: 10, y: 0.5 },
+            { name: 'burger',   build: buildBurger,   pts: 10, y: 0.45 },
+            { name: 'icecream', build: buildIceCream, pts: 10, y: 0.6 },
+            { name: 'hat',      build: buildHat,      pts: 5,  y: 0.12 },
+            { name: 'soda',     build: buildSoda,     pts: 5,  y: 0.55 }
         ];
 
         for (let i = 0; i < 25; i++) {
             const type = itemTypes[Math.floor(Math.random() * itemTypes.length)];
-            const mesh = new THREE.Mesh(type.geo, new THREE.MeshLambertMaterial({color: type.color}));
+            const mesh = type.build();
             const pos = getRandomBeachPos();
-            mesh.position.set(pos.x, 0.4, pos.z);
-            mesh.castShadow = true;
+            mesh.position.set(pos.x, terrainHeight(pos.x, pos.z) + type.y, pos.z);
             scene.add(mesh);
-            
+
             items.push({
                 mesh: mesh,
                 type: type,
                 active: true,
-                points: type.pts
+                points: type.pts,
+                spin: Math.random() * Math.PI * 2
             });
+        }
+
+        function placeItemOnBeach(item, x, z) {
+            item.mesh.position.set(x, terrainHeight(x, z) + item.type.y, z);
+            item.mesh.rotation.set(0, 0, 0);
         }
 
         // --- INPUT HANDLING ---
         function updatePointer(e) {
             let clientX = e.clientX || (e.touches && e.touches[0].clientX);
             let clientY = e.clientY || (e.touches && e.touches[0].clientY);
-            
+
             if (clientX !== undefined) {
                 pointer.x = (clientX / window.innerWidth) * 2 - 1;
                 pointer.y = -(clientY / window.innerHeight) * 2 + 1;
             }
         }
 
-        window.addEventListener('pointerdown', (e) => { 
-            isPointerDown = true; 
-            updatePointer(e); 
+        window.addEventListener('pointerdown', (e) => {
+            isPointerDown = true;
+            updatePointer(e);
         });
-        window.addEventListener('pointerup', () => { 
-            isPointerDown = false; 
+        window.addEventListener('pointerup', () => {
+            isPointerDown = false;
         });
         window.addEventListener('pointermove', updatePointer);
-        
+
         // Touch specific to prevent issues
         window.addEventListener('touchstart', (e) => {
             isPointerDown = true;
@@ -343,6 +993,7 @@
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
@@ -354,6 +1005,7 @@
         const safeZonePointer = document.getElementById('safe-zone-pointer');
 
         const clock = new THREE.Clock();
+        const alertColor = new THREE.Color(0xff3333);
 
         function animate() {
             requestAnimationFrame(animate);
@@ -373,20 +1025,25 @@
                 seagull.position.y += 0.3;
                 seagull.rotation.x = -0.3; // Pitch up
                 // Flapping animation
-                wings.rotation.z = Math.sin(time * 0.02) * 0.6;
+                const flap = Math.sin(time * 0.02) * 0.6;
+                leftWing.rotation.z = 0.12 + flap;
+                rightWing.rotation.z = -0.12 - flap;
             } else {
                 seagull.position.y -= 0.15; // Gravity/Glide
                 seagull.rotation.x = 0.15; // Pitch down
-                // Glide static wings
-                wings.rotation.z = 0;
+                // Glide: wings held out with a lazy breathing motion
+                const glide = Math.sin(time * 0.002) * 0.06;
+                leftWing.rotation.z = 0.12 + glide;
+                rightWing.rotation.z = -0.12 - glide;
             }
 
             // Banking (Z-axis rotation based on turning)
             seagull.rotation.z = -pointer.x * 0.5;
 
             // Boundaries & Clamping
-            if (seagull.position.y < 1.5) seagull.position.y = 1.5; // Ground collision
-            if (seagull.position.y > 40) seagull.position.y = 40;   // Sky ceiling
+            const groundY = Math.max(terrainHeight(seagull.position.x, seagull.position.z), WATER_LEVEL) + 2;
+            if (seagull.position.y < groundY) seagull.position.y = groundY; // Ground collision
+            if (seagull.position.y > 45) seagull.position.y = 45;           // Sky ceiling
 
             const limitX = 120, limitZ = 120;
             if (seagull.position.x > limitX) seagull.position.x = limitX;
@@ -398,18 +1055,54 @@
             const idealOffset = new THREE.Vector3(0, 7, 22);
             idealOffset.applyQuaternion(seagull.quaternion);
             idealOffset.add(seagull.position);
-            
+
             // Smoother camera lerp
             camera.position.lerp(idealOffset, 0.08);
-            
+
             // Look slightly ahead of the bird
             const lookTarget = new THREE.Vector3(0, 0, -10);
             lookTarget.applyQuaternion(seagull.quaternion);
             lookTarget.add(seagull.position);
             camera.lookAt(lookTarget);
 
+            // Keep the sky dome centred so it never clips
+            sky.position.copy(camera.position);
+
             // 3. ENVIRONMENTAL ANIMATION
-            water.position.y = 0.2 + Math.sin(time * 0.002) * 0.4;
+            // Rolling low-poly swell, displaced per vertex
+            {
+                const pos = waterGeo.attributes.position;
+                const t = time * 0.0011;
+                for (let i = 0; i < pos.count; i++) {
+                    const x = waterBase[i * 3], y = waterBase[i * 3 + 1];
+                    pos.setZ(i, Math.sin(x * 0.06 + t) * 0.5 + Math.sin(y * 0.09 - t * 1.4) * 0.35);
+                }
+                pos.needsUpdate = true;
+                waterGeo.computeVertexNormals();
+            }
+            // Tide breathing in and out along the shore
+            foam.position.z = Math.sin(time * 0.0007) * 2.5;
+            foamInner.material.opacity = 0.40 + Math.sin(time * 0.0012) * 0.12;
+            foamOuter.material.opacity = 0.12 + Math.sin(time * 0.0012 + 1.2) * 0.05;
+
+            // Idle spin so pickups read as collectables
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                if (!it.active) continue;
+                it.mesh.rotation.y = it.spin + time * 0.0009;
+            }
+
+            // Background flock
+            flock.forEach(f => {
+                f.angle += f.speed;
+                const x = Math.cos(f.angle) * f.radius;
+                const z = Math.sin(f.angle) * f.radius - 40;
+                f.bird.group.position.set(x, f.height + Math.sin(time * 0.0006 + f.phase) * 3, z);
+                f.bird.group.rotation.y = -f.angle + Math.PI / 2;
+                const flap = Math.sin(time * 0.006 + f.phase) * 0.5;
+                f.bird.leftWing.rotation.z = 0.12 + flap;
+                f.bird.rightWing.rotation.z = -0.12 - flap;
+            });
 
             // 4. CHAOS SYSTEM DECAY
             if (chaos > 0) {
@@ -426,15 +1119,15 @@
                 for (let i = 0; i < items.length; i++) {
                     let item = items[i];
                     if (!item.active) continue;
-                    
+
                     if (seagull.position.distanceTo(item.mesh.position) < 4.5) {
                         // Swoop Steal!
                         carriedItem = item;
                         item.active = false;
                         seagull.add(item.mesh); // Attach to bird
-                        item.mesh.position.set(0, -0.8, -1.5); // Hold in beak area
-                        item.mesh.rotation.set(0,0,0);
-                        
+                        item.mesh.position.set(0, -0.15, -2.3); // Hold in beak area
+                        item.mesh.rotation.set(0, 0, 0);
+
                         // Spike chaos
                         chaos += 25;
                         if (chaos > 100) chaos = 100;
@@ -443,9 +1136,9 @@
                 }
             } else {
                 safeZonePointer.style.opacity = '1';
-                
+
                 // 6. SAFE ZONE DROP OFF
-                if (seagull.position.distanceTo(rock.position) < 25) {
+                if (seagull.position.distanceTo(rockTarget) < 25) {
                     // Earn Points
                     score += carriedItem.points * combo;
                     combo++;
@@ -458,10 +1151,10 @@
 
                     // Remove from bird
                     seagull.remove(carriedItem.mesh);
-                    
+
                     // Respawn item somewhere new
                     const pos = getRandomBeachPos();
-                    carriedItem.mesh.position.set(pos.x, 0.4, pos.z);
+                    placeItemOnBeach(carriedItem, pos.x, pos.z);
                     scene.add(carriedItem.mesh);
                     carriedItem.active = true;
                     carriedItem = null;
@@ -472,18 +1165,17 @@
             humans.forEach(h => {
                 let dist = seagull.position.distanceTo(h.mesh.position);
                 let detectionRadius = 12 + (chaos * 0.15); // Chaos increases detection
-                
-                if (dist < 4.5) { 
+
+                if (dist < 4.5) {
                     // BUSTED! Collided with human
                     if (carriedItem) {
                         // Drop item
                         seagull.remove(carriedItem.mesh);
-                        carriedItem.mesh.position.copy(h.mesh.position);
-                        carriedItem.mesh.position.y = 0.4;
+                        placeItemOnBeach(carriedItem, h.mesh.position.x, h.mesh.position.z);
                         scene.add(carriedItem.mesh);
                         carriedItem.active = true;
                         carriedItem = null;
-                        
+
                         // Reset Combo
                         combo = 1;
                         uiCombo.innerText = combo;
@@ -491,24 +1183,24 @@
                         // Damage Effect
                         dmgOverlay.style.opacity = 0.5;
                         setTimeout(() => dmgOverlay.style.opacity = 0, 200);
-                        
+
                         // Push bird up slightly
                         seagull.position.y += 5;
                     }
-                    h.mesh.position.y = 0; // Reset jump
-                } 
+                    h.mesh.position.y = h.baseY; // Reset jump
+                }
                 else if (dist < detectionRadius) {
                     // Alert State
-                    h.head.material.color.setHex(0xff3333); // Red angry face
+                    h.head.material.color.copy(alertColor); // Red angry face
                     // Comedic jumping panic
-                    h.mesh.position.y = Math.abs(Math.sin(time * 0.015)) * 2;
+                    h.mesh.position.y = h.baseY + Math.abs(Math.sin(time * 0.015)) * 2;
                     // Look at bird
                     h.mesh.lookAt(seagull.position.x, h.mesh.position.y, seagull.position.z);
-                } 
+                }
                 else {
                     // Idle State
-                    h.head.material.color.setHex(0xFFDCB5); // Normal face
-                    h.mesh.position.y = 0;
+                    h.head.material.color.copy(h.skin); // Normal face
+                    h.mesh.position.y = h.baseY;
                 }
             });
 
