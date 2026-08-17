@@ -229,10 +229,253 @@
             .ability-btn .ab-icon { font-size: 1.25rem; }
             #btn-boost { left: 92px; }
         }
+
+        /* Hides the HUD entirely before Play is pressed, so nothing is clickable
+           or visible underneath the splash/menu overlays. */
+        body.pregame #game-ui,
+        body.pregame #instructions,
+        body.pregame #safe-zone-pointer,
+        body.pregame .ability-btn {
+            visibility: hidden;
+        }
+
+        /* --- SPLASH SCREEN --- */
+        #splash-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(ellipse at 50% 40%, #0F3A52 0%, #082436 62%, #041722 100%);
+            cursor: pointer;
+            transition: opacity 0.6s ease;
+        }
+        #splash-screen.hidden { opacity: 0; pointer-events: none; }
+        .splash-mark {
+            font-size: 5.5rem;
+            line-height: 1;
+            filter: drop-shadow(0 8px 22px rgba(0,0,0,0.5));
+            animation: splash-pop 0.9s cubic-bezier(0.2, 1.7, 0.4, 1) both;
+        }
+        .splash-word {
+            margin-top: 18px;
+            font-size: 2.6rem;
+            font-weight: 900;
+            letter-spacing: 6px;
+            color: #fff;
+            text-shadow: 0 4px 16px rgba(0,0,0,0.5);
+            animation: splash-fade 0.8s ease 0.25s both;
+        }
+        .splash-word b { color: #FF8A5C; }
+        .splash-tagline {
+            margin-top: 6px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 4px;
+            color: #8FC9E8;
+            text-transform: uppercase;
+            animation: splash-fade 0.8s ease 0.45s both;
+        }
+        .splash-skip {
+            position: absolute;
+            bottom: 34px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: rgba(255,255,255,0.55);
+            letter-spacing: 1px;
+            animation: splash-blink 1.6s ease-in-out infinite;
+        }
+        @keyframes splash-pop {
+            0% { transform: scale(0.4) rotate(-12deg); opacity: 0; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        @keyframes splash-fade {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes splash-blink {
+            0%, 100% { opacity: 0.3; }
+            50%      { opacity: 0.85; }
+        }
+
+        /* --- START MENU --- */
+        #start-menu {
+            position: fixed;
+            inset: 0;
+            z-index: 90;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(180deg, rgba(6,20,30,0.35) 0%, rgba(4,14,22,0.72) 100%);
+            transition: opacity 0.5s ease;
+        }
+        #start-menu.hidden { opacity: 0; pointer-events: none; }
+        .menu-card {
+            width: min(420px, 88vw);
+            padding: 30px 28px 26px;
+            border-radius: 22px;
+            background: rgba(15, 28, 38, 0.82);
+            border: 2px solid rgba(255,255,255,0.14);
+            box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+            text-align: center;
+            backdrop-filter: blur(6px);
+        }
+        .menu-title {
+            font-size: 2.1rem;
+            font-weight: 900;
+            color: #fff;
+            letter-spacing: 1px;
+            text-shadow: 0 3px 10px rgba(0,0,0,0.5);
+        }
+        .menu-title span { color: #FFD166; }
+        .menu-subtitle {
+            margin-top: 4px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: #8FC9E8;
+            text-transform: uppercase;
+        }
+        .menu-highscore {
+            margin: 18px auto 4px;
+            display: inline-block;
+            padding: 7px 18px;
+            border-radius: 30px;
+            background: rgba(255, 209, 102, 0.14);
+            border: 1px solid rgba(255, 209, 102, 0.4);
+            color: #FFD166;
+            font-weight: 900;
+            font-size: 0.92rem;
+            letter-spacing: 0.5px;
+        }
+        .menu-buttons {
+            margin-top: 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .menu-btn {
+            font-family: inherit;
+            font-weight: 900;
+            font-size: 1.05rem;
+            letter-spacing: 0.5px;
+            padding: 14px 20px;
+            border-radius: 14px;
+            border: none;
+            cursor: pointer;
+            color: #fff;
+            transition: transform 0.15s ease, filter 0.15s ease;
+        }
+        .menu-btn:active { transform: scale(0.96); }
+        .menu-btn.primary {
+            background: linear-gradient(180deg, #3DD68C 0%, #1FA968 100%);
+            box-shadow: 0 8px 18px rgba(31, 169, 104, 0.4);
+        }
+        .menu-btn.secondary {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.22);
+        }
+        .menu-btn.secondary:hover { background: rgba(255,255,255,0.14); }
+        .menu-btn.ghost {
+            background: none;
+            color: rgba(255,255,255,0.5);
+            font-size: 0.78rem;
+            padding: 4px;
+            letter-spacing: 0.5px;
+            text-decoration: underline;
+        }
+
+        .howto-panel { display: none; text-align: left; }
+        #start-menu.howto-open .menu-main { display: none; }
+        #start-menu.howto-open .howto-panel { display: block; }
+        .howto-heading {
+            font-size: 0.72rem;
+            font-weight: 900;
+            letter-spacing: 1.5px;
+            color: #8FC9E8;
+            text-transform: uppercase;
+            margin: 16px 0 8px;
+        }
+        .howto-heading:first-child { margin-top: 4px; }
+        .howto-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            font-size: 0.86rem;
+            color: rgba(255,255,255,0.88);
+            line-height: 1.55;
+        }
+        .howto-list li {
+            display: flex;
+            gap: 10px;
+            padding: 3px 0;
+        }
+        .howto-list b {
+            flex: 0 0 auto;
+            min-width: 64px;
+            color: #FFD166;
+            font-weight: 900;
+        }
+        @media (max-height: 640px) {
+            .menu-card { padding: 20px 22px 18px; }
+            .menu-title { font-size: 1.6rem; }
+            .howto-list { font-size: 0.78rem; }
+            .menu-buttons { margin-top: 14px; gap: 9px; }
+        }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
-<body>
+<body class="pregame">
+
+    <div id="splash-screen">
+        <div class="splash-mark">🦞</div>
+        <div class="splash-word"><b>LOBSTER</b> LABZ</div>
+        <div class="splash-tagline">presents</div>
+        <div class="splash-skip">tap or press any key to continue</div>
+    </div>
+
+    <div id="start-menu" class="hidden">
+        <div class="menu-card">
+            <div class="menu-main">
+                <div class="menu-title">BEACH <span>HEIST</span></div>
+                <div class="menu-subtitle">Seagull Prototype</div>
+                <div class="menu-highscore">BEST SCORE: <span id="menu-highscore-val">0</span></div>
+                <div class="menu-buttons">
+                    <button class="menu-btn primary" id="btn-play">PLAY</button>
+                    <button class="menu-btn secondary" id="btn-howto">HOW TO PLAY</button>
+                    <button class="menu-btn ghost" id="btn-reset-highscore">reset high score</button>
+                </div>
+            </div>
+            <div class="howto-panel">
+                <div class="howto-heading">Controls</div>
+                <ul class="howto-list">
+                    <li><b>Flap</b> Hold to climb, release to glide</li>
+                    <li><b>Steer</b> Mouse / touch position</li>
+                    <li><b>Dash</b> Space — short speed boost, cooldown</li>
+                    <li><b>Q</b> Dive bomb — stuns nearby people</li>
+                    <li><b>E</b> Gull call — flock raids an area</li>
+                </ul>
+                <div class="howto-heading">Goal</div>
+                <ul class="howto-list">
+                    <li><b>Steal</b> Swoop food, gear, or worn items</li>
+                    <li><b>Bank</b> Drop it at the nest rock to score</li>
+                    <li><b>Combo</b> Back-to-back deliveries multiply points</li>
+                </ul>
+                <div class="howto-heading">Watch out for</div>
+                <ul class="howto-list">
+                    <li><b>Lifeguards</b> Chase you down if you fly low</li>
+                    <li><b>Anglers</b> Net you if you get too close</li>
+                    <li><b>Shark</b> Lurks in deep water offshore</li>
+                    <li><b>Dolphins</b> Buzz them low to distract the beach</li>
+                </ul>
+                <div class="menu-buttons">
+                    <button class="menu-btn secondary" id="btn-howto-back">BACK</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div id="game-ui">
         <div class="panel" id="score-panel">
@@ -293,6 +536,11 @@
         let gameTime = 0;
         let playerFrozen = false;
         let respawnGrace = 2.5;
+
+        // Flips true once Play is pressed. Gates input so nothing on the splash
+        // screen or start menu can reach the bird, and gates the render loop so
+        // the world sits still (but visible) behind the menu until then.
+        let gameStarted = false;
 
         // --- INPUT STATE ---
         let isPointerDown = false;
@@ -3299,7 +3547,7 @@
         callAbility.btn.addEventListener('click', callGulls);
         boostBtn.addEventListener('click', activateBoost);
         window.addEventListener('keydown', e => {
-            if (e.repeat) return;
+            if (e.repeat || !gameStarted) return;
             const k = e.key.toLowerCase();
             if (k === 'q' || k === '1') dropPoop();
             if (k === 'e' || k === '2') callGulls();
@@ -3405,7 +3653,7 @@
         }
 
         window.addEventListener('pointerdown', (e) => {
-            if (isAbilityTarget(e)) return;   // tapping an ability must not flap
+            if (!gameStarted || isAbilityTarget(e)) return;   // tapping an ability must not flap
             isPointerDown = true;
             updatePointer(e);
         });
@@ -3416,7 +3664,7 @@
 
         // Touch specific to prevent issues
         window.addEventListener('touchstart', (e) => {
-            if (isAbilityTarget(e)) return;
+            if (!gameStarted || isAbilityTarget(e)) return;
             isPointerDown = true;
             updatePointer(e);
         }, {passive: false});
@@ -3732,12 +3980,77 @@
                 bannerPriority = 0;
             }
 
+            saveHighScoreIfBeaten();
             renderer.render(scene, camera);
         }
 
-        // Start Game
-        animate();
+        // --- SPLASH SCREEN & START MENU ---
+        const splashScreen = document.getElementById('splash-screen');
+        const startMenu = document.getElementById('start-menu');
+        const menuHighscoreVal = document.getElementById('menu-highscore-val');
+        const btnPlay = document.getElementById('btn-play');
+        const btnHowto = document.getElementById('btn-howto');
+        const btnHowtoBack = document.getElementById('btn-howto-back');
+        const btnResetHighscore = document.getElementById('btn-reset-highscore');
 
+        // localStorage can throw in a locked-down or sandboxed context (private
+        // browsing, embedded iframes) — the high score is a nice-to-have, so a
+        // failure here should never be able to take the rest of the page down.
+        const HIGHSCORE_KEY = 'beachHeistHighScore';
+        function readHighScore() {
+            try { return parseInt(localStorage.getItem(HIGHSCORE_KEY), 10) || 0; }
+            catch (e) { return 0; }
+        }
+        function writeHighScore(value) {
+            try { localStorage.setItem(HIGHSCORE_KEY, String(value)); } catch (e) { /* ignore */ }
+        }
+        let highScore = readHighScore();
+        menuHighscoreVal.textContent = highScore;
+
+        function saveHighScoreIfBeaten() {
+            if (score > highScore) {
+                highScore = score;
+                writeHighScore(highScore);
+            }
+        }
+
+        // Auto-advances after a beat, or immediately on any tap/click/keypress —
+        // it's a brief studio card, not something worth making anyone wait through.
+        let splashActive = true;
+        function advanceFromSplash() {
+            if (!splashActive) return;
+            splashActive = false;
+            splashScreen.classList.add('hidden');
+            startMenu.classList.remove('hidden');
+        }
+        setTimeout(advanceFromSplash, 2400);
+        splashScreen.addEventListener('click', advanceFromSplash);
+        splashScreen.addEventListener('touchstart', advanceFromSplash, { passive: true });
+        window.addEventListener('keydown', () => { if (splashActive) advanceFromSplash(); });
+
+        btnHowto.addEventListener('click', () => startMenu.classList.add('howto-open'));
+        btnHowtoBack.addEventListener('click', () => startMenu.classList.remove('howto-open'));
+        btnResetHighscore.addEventListener('click', () => {
+            highScore = 0;
+            writeHighScore(0);
+            menuHighscoreVal.textContent = '0';
+        });
+
+        function startGame() {
+            if (gameStarted) return;
+            gameStarted = true;
+            document.body.classList.remove('pregame');
+            startMenu.classList.add('hidden');
+            animate();
+        }
+        btnPlay.addEventListener('click', startGame);
+
+        // A calm establishing shot for the menu backdrop. The moment Play is
+        // pressed, animate()'s own camera-follow logic takes over and lerps
+        // toward the bird from wherever this leaves it, so no reset is needed.
+        camera.position.set(0, 46, 34);
+        camera.lookAt(0, 4, -60);
+        renderer.render(scene, camera);
     </script>
 </body>
 </html>
