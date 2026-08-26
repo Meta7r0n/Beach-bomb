@@ -29,18 +29,18 @@
         }
         .panel {
             background: rgba(255, 255, 255, 0.9);
-            padding: 10px 15px;
+            padding: 8px 12px;
             border-radius: 12px;
             font-weight: 900;
-            font-size: 1.2rem;
+            font-size: clamp(0.82rem, 3.6vw, 1.2rem);
             box-shadow: 0 6px 12px rgba(0,0,0,0.15);
             border: 2px solid #fff;
         }
         #score-panel { color: #FF8C00; }
-        #combo-panel { color: #32CD32; font-size: 1rem; margin-top: 5px; }
+        #combo-panel { color: #32CD32; font-size: 0.86em; margin-top: 5px; }
         #chaos-panel { color: #ff3333; text-align: right; }
         #chaos-bar-bg {
-            width: 150px;
+            width: min(150px, 32vw);
             height: 12px;
             background: #eee;
             border-radius: 6px;
@@ -62,11 +62,13 @@
             text-align: center;
             pointer-events: none;
             z-index: 10;
+            transition: opacity 0.6s ease;
         }
+        #instructions.faded { opacity: 0; }
         .inst-text {
             background: rgba(0, 0, 0, 0.6);
             color: #fff;
-            padding: 12px 24px;
+            padding: 10px 22px;
             border-radius: 30px;
             display: inline-block;
             font-size: 1rem;
@@ -90,15 +92,17 @@
             width: 100%;
             text-align: center;
             color: white;
-            font-size: 2rem;
+            font-size: clamp(1.1rem, 5.5vw, 2rem);
             font-weight: bold;
             text-shadow: 0 2px 4px rgba(0,0,0,0.5);
             pointer-events: none;
             opacity: 0;
             transition: opacity 0.3s;
             z-index: 8;
+            padding: 0 12px;
+            box-sizing: border-box;
         }
-        #round-panel { color: #2980b9; font-size: 0.95rem; margin-top: 5px; }
+        #round-panel { color: #2980b9; font-size: 0.8em; margin-top: 5px; }
         #warning-banner {
             position: absolute;
             top: 30%;
@@ -108,18 +112,22 @@
             opacity: 0;
             transition: opacity 0.18s;
             z-index: 9;
+            padding: 0 12px;
+            box-sizing: border-box;
         }
         #warning-banner.show { opacity: 1; }
         .warn-text {
             display: inline-block;
-            padding: 10px 24px;
+            max-width: 100%;
+            padding: 9px 20px;
             border-radius: 26px;
             font-weight: 900;
-            font-size: 1.35rem;
+            font-size: clamp(0.85rem, 4.2vw, 1.35rem);
             color: #fff;
             border: 2px solid rgba(255,255,255,0.55);
             box-shadow: 0 6px 16px rgba(0,0,0,0.3);
             animation: warn-pulse 0.7s ease-in-out infinite;
+            box-sizing: border-box;
         }
         @keyframes warn-pulse {
             0%, 100% { transform: scale(1); }
@@ -137,10 +145,12 @@
             z-index: 12;
         }
         #death-splash span {
-            font-size: 5rem;
+            font-size: clamp(2.4rem, 13vw, 5rem);
             font-weight: 900;
             color: #fff;
             letter-spacing: 4px;
+            text-align: center;
+            padding: 0 16px;
             text-shadow: 0 4px 20px rgba(0,0,0,0.65), 0 0 40px rgba(255,60,60,0.7);
             transform: scale(0.55) rotate(-6deg);
             transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
@@ -228,6 +238,19 @@
             .ability-btn { width: 62px; height: 62px; bottom: 16px; }
             .ability-btn .ab-icon { font-size: 1.25rem; }
             #btn-boost { left: 92px; }
+            /* The tip and the ability row are both anchored to the bottom edge and
+               would otherwise collide on a narrow, tall screen — stack the tip well
+               above the buttons instead of sharing their strip. */
+            #instructions { bottom: 96px; }
+        }
+        @media (max-height: 420px) {
+            /* Short/landscape phones: there isn't 96px of extra height to spare
+               above the buttons, so shrink the row itself instead of relocating the tip. */
+            #instructions { bottom: 14px; }
+            .ability-btn { width: 50px; height: 50px; bottom: 10px; }
+            .ability-btn .ab-icon { font-size: 1.05rem; }
+            #btn-boost { left: 76px; }
+            .inst-text { padding: 6px 14px; }
         }
 
         /* Hides the HUD entirely before Play is pressed, so nothing is clickable
@@ -261,11 +284,13 @@
         }
         .splash-word {
             margin-top: 18px;
-            font-size: 2.6rem;
+            font-size: clamp(1.7rem, 8.5vw, 2.6rem);
             font-weight: 900;
-            letter-spacing: 6px;
+            letter-spacing: clamp(2px, 1.2vw, 6px);
             color: #fff;
             text-shadow: 0 4px 16px rgba(0,0,0,0.5);
+            text-align: center;
+            max-width: 92vw;
             animation: splash-fade 0.8s ease 0.25s both;
         }
         .splash-word b { color: #FF8A5C; }
@@ -424,6 +449,125 @@
             .howto-list { font-size: 0.78rem; }
             .menu-buttons { margin-top: 14px; gap: 9px; }
         }
+
+        /* --- ACHIEVEMENTS PANEL --- */
+        .ach-panel { display: none; text-align: left; }
+        #start-menu.ach-open .menu-main { display: none; }
+        #start-menu.ach-open .ach-panel { display: block; }
+        .ach-panel-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+        .ach-panel-title {
+            font-size: 1rem;
+            font-weight: 900;
+            color: #fff;
+            letter-spacing: 0.5px;
+        }
+        .ach-panel-count {
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: #FFD166;
+        }
+        .ach-scroll {
+            max-height: 46vh;
+            overflow-y: auto;
+            margin: 0 -6px;
+            padding: 0 6px;
+        }
+        .ach-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 9px 10px;
+            border-radius: 12px;
+            margin-bottom: 6px;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+        .ach-card.unlocked {
+            background: rgba(255, 209, 102, 0.1);
+            border-color: rgba(255, 209, 102, 0.35);
+        }
+        .ach-icon {
+            flex: 0 0 auto;
+            width: 34px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.15rem;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.08);
+            filter: grayscale(1);
+            opacity: 0.5;
+        }
+        .ach-card.unlocked .ach-icon {
+            filter: none;
+            opacity: 1;
+            background: rgba(255, 209, 102, 0.22);
+        }
+        .ach-text { min-width: 0; }
+        .ach-name {
+            font-size: 0.82rem;
+            font-weight: 900;
+            color: rgba(255,255,255,0.55);
+        }
+        .ach-card.unlocked .ach-name { color: #FFD166; }
+        .ach-desc {
+            font-size: 0.72rem;
+            color: rgba(255,255,255,0.45);
+            margin-top: 1px;
+        }
+        .ach-card.unlocked .ach-desc { color: rgba(255,255,255,0.75); }
+
+        /* Toast for a fresh unlock, separate from the mid-screen warning banner so
+           the two never compete for the same spot if both fire close together. */
+        #achievement-toast {
+            position: absolute;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-14px);
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 20px 10px 12px;
+            border-radius: 30px;
+            background: rgba(20, 26, 20, 0.92);
+            border: 2px solid #FFD166;
+            box-shadow: 0 10px 26px rgba(0,0,0,0.4);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease, transform 0.35s ease;
+            max-width: min(90vw, 380px);
+        }
+        #achievement-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        #achievement-toast .ach-toast-icon {
+            flex: 0 0 auto;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: rgba(255, 209, 102, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+        }
+        #achievement-toast .ach-toast-label {
+            font-size: 0.62rem;
+            font-weight: 900;
+            letter-spacing: 1.5px;
+            color: #FFD166;
+            text-transform: uppercase;
+        }
+        #achievement-toast .ach-toast-name {
+            font-size: 0.92rem;
+            font-weight: 900;
+            color: #fff;
+        }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
@@ -445,17 +589,28 @@
                 <div class="menu-buttons">
                     <button class="menu-btn primary" id="btn-play">PLAY</button>
                     <button class="menu-btn secondary" id="btn-howto">HOW TO PLAY</button>
+                    <button class="menu-btn secondary" id="btn-achievements">ACHIEVEMENTS <span id="menu-ach-count"></span></button>
                     <button class="menu-btn ghost" id="btn-reset-highscore">reset high score</button>
+                </div>
+            </div>
+            <div class="ach-panel">
+                <div class="ach-panel-header">
+                    <div class="ach-panel-title">Achievements</div>
+                    <div class="ach-panel-count"><span id="ach-unlocked-count">0</span>/<span id="ach-total-count">0</span></div>
+                </div>
+                <div class="ach-scroll" id="ach-list"></div>
+                <div class="menu-buttons">
+                    <button class="menu-btn secondary" id="btn-ach-back">BACK</button>
                 </div>
             </div>
             <div class="howto-panel">
                 <div class="howto-heading">Controls</div>
                 <ul class="howto-list">
                     <li><b>Flap</b> Hold to climb, release to glide</li>
-                    <li><b>Steer</b> Mouse / touch position</li>
-                    <li><b>Dash</b> Space — short speed boost, cooldown</li>
-                    <li><b>Q</b> Dive bomb — stuns nearby people</li>
-                    <li><b>E</b> Gull call — flock raids an area</li>
+                    <li><b>Steer</b> Drag, or move the mouse</li>
+                    <li><b>Dash</b> ⚡ button (or Space) — short speed boost</li>
+                    <li><b>Dive bomb</b> 💩 button (or Q) — stuns nearby people</li>
+                    <li><b>Gull call</b> 📣 button (or E) — flock raids an area</li>
                 </ul>
                 <div class="howto-heading">Goal</div>
                 <ul class="howto-list">
@@ -495,7 +650,7 @@
     <div id="warning-banner"><div class="warn-text" id="warn-text"></div></div>
 
     <div id="instructions">
-        <div class="inst-text">Hold to Flap Up • Steer with Mouse/Touch • Steal Food • Drop at the Nest Rock • SPACE to Dash • Q / E for Defences</div>
+        <div class="inst-text">Hold to Flap • Steer to Turn • Steal & Bank at the Nest</div>
     </div>
 
     <button class="ability-btn locked" id="btn-poop">
@@ -518,6 +673,14 @@
     <div id="damage-overlay"></div>
 
     <div id="death-splash"><span id="death-text">CHOMP!</span></div>
+
+    <div id="achievement-toast">
+        <div class="ach-toast-icon" id="ach-toast-icon">🏆</div>
+        <div>
+            <div class="ach-toast-label">Achievement unlocked</div>
+            <div class="ach-toast-name" id="ach-toast-name"></div>
+        </div>
+    </div>
 
     <script>
         // --- GAME STATE ---
@@ -1940,6 +2103,11 @@
             chargeAbility(poopAbility, 15);
             showBanner(`WIPEOUT! +${gained}` + (combo > 1 ? ` (x${combo})` : ''), '#16A085', 1.8, 3);
             refreshUnlocks();
+            bumpStat('wipeouts');
+            unlockAchievement('wipeout');
+            if (score >= 100) unlockAchievement('score-100');
+            if (score >= 300) unlockAchievement('score-300');
+            if (score >= 500) unlockAchievement('score-500');
         }
 
         function updateBathers(dt, time) {
@@ -2195,6 +2363,11 @@
                 '#117864', 2.8, 3
             );
             refreshUnlocks();
+            bumpStat('spectacles');
+            unlockAchievement(pod.kind === 'whale' ? 'whale' : 'dolphins');
+            if (score >= 100) unlockAchievement('score-100');
+            if (score >= 300) unlockAchievement('score-300');
+            if (score >= 500) unlockAchievement('score-500');
         }
 
         function updatePods(dt, time) {
@@ -2767,6 +2940,8 @@
             chaos = Math.min(100, chaos + 25);
             flashDamage();
             showBanner('NETTED! The angler got you', '#1F618D', 2.2, 4);
+            bumpStat('netCaptures');
+            unlockAchievement('netted');
         }
 
         function releaseFromNet() {
@@ -2884,6 +3059,8 @@
                 h.loot = null;
                 grabAsItem(loot.mesh, loot.type);
                 showBanner('Lifted their ' + loot.type.name + '!', '#B9770E', 1.5, 2);
+                bumpStat('effectsStolen');
+                unlockAchievement('effect');
                 return true;
             }
             // A surfer you have just dumped is fair game while they're in the soup.
@@ -2896,6 +3073,8 @@
                 b.loot = null;
                 grabAsItem(loot.mesh, loot.type);
                 showBanner("Nicked the surfer's shades!", '#16A085', 1.7, 2);
+                bumpStat('effectsStolen');
+                unlockAchievement('effect');
                 return true;
             }
             return false;
@@ -2920,6 +3099,8 @@
                 scene.add(mesh);
                 grabAsItem(mesh, type, { oneShot: true });
                 showBanner('Fish off the line! +' + type.pts, '#1A5276', 1.9, 3);
+                bumpStat('fishStolen');
+                unlockAchievement('fish');
                 return true;
             }
             return false;
@@ -3265,6 +3446,8 @@
             if (playerFrozen || !seagull.visible) return;
             boostTimer = BOOST_TIME;
             boostCooldown = BOOST_COOLDOWN;
+            bumpStat('boosts');
+            unlockAchievement('dash');
         }
 
         function updateBoost(dt) {
@@ -3405,7 +3588,11 @@
                     hits++;
                 }
             });
-            if (hits > 0) showBanner(`SPLAT! ${hits} stunned`, '#8a7413', 1.6, 2);
+            if (hits > 0) {
+                showBanner(`SPLAT! ${hits} stunned`, '#8a7413', 1.6, 2);
+                bumpStat('diveBombHits');
+                unlockAchievement('splat');
+            }
         }
 
         function dropPoop() {
@@ -3496,6 +3683,8 @@
             raidTimer = RAID_TIME;
             raidRing.visible = true;
             showBanner('GULL RAID! The flock has your back', '#7D3C98', 2.4, 3);
+            bumpStat('gullCalls');
+            unlockAchievement('raid');
         }
 
         const flockTarget = new THREE.Vector3();
@@ -3598,6 +3787,10 @@
             uiCombo.innerText = combo;
             uiRound.innerText = round;
 
+            bumpStat('sharkDeaths');
+            unlockAchievement('shark');
+            if (round >= 5) unlockAchievement('round-5');
+
             // Stored charges are lost with the round, but unlocks are kept — they
             // were earned, and taking them back would just feel punitive.
             poopAbility.charge = 0;
@@ -3652,10 +3845,22 @@
             }
         }
 
+        // The persistent tip is only useful for the first few seconds — full detail
+        // lives in the start menu's How To Play panel, so this fades on the player's
+        // first flap (or after a few seconds regardless, in case they just glide).
+        const instructionsEl = document.getElementById('instructions');
+        let instructionsFaded = false;
+        function fadeInstructions() {
+            if (instructionsFaded) return;
+            instructionsFaded = true;
+            instructionsEl.classList.add('faded');
+        }
+
         window.addEventListener('pointerdown', (e) => {
             if (!gameStarted || isAbilityTarget(e)) return;   // tapping an ability must not flap
             isPointerDown = true;
             updatePointer(e);
+            fadeInstructions();
         });
         window.addEventListener('pointerup', () => {
             isPointerDown = false;
@@ -3665,13 +3870,21 @@
         // Touch specific to prevent issues
         window.addEventListener('touchstart', (e) => {
             if (!gameStarted || isAbilityTarget(e)) return;
+            e.preventDefault();   // blocks pull-to-refresh / double-tap zoom during flight
             isPointerDown = true;
             updatePointer(e);
+            fadeInstructions();
         }, {passive: false});
         window.addEventListener('touchend', () => {
             isPointerDown = false;
         });
-        window.addEventListener('touchmove', updatePointer, {passive: false});
+        // A drag is what actually triggers iOS's rubber-band scroll/bounce, so this is
+        // the one that needs preventDefault — a stationary tap on a button never fires
+        // touchmove, so this can't interfere with any button's click.
+        window.addEventListener('touchmove', (e) => {
+            if (e.cancelable) e.preventDefault();
+            updatePointer(e);
+        }, {passive: false});
 
         // Resize handler
         window.addEventListener('resize', () => {
@@ -3849,6 +4062,7 @@
                         // Thieving is what loads the dive bomb, so it tends to be
                         // ready right when the beach turns on you.
                         chargeAbility(poopAbility, POOP_PER_STEAL);
+                        bumpStat('stolen');
                         break;
                     }
                 }
@@ -3871,6 +4085,13 @@
                     bestCombo = Math.max(bestCombo, combo);
                     chargeAbility(callAbility, CALL_PER_DELIVERY);
                     refreshUnlocks();
+
+                    bumpStat('delivered');
+                    unlockAchievement('first-heist');
+                    if (combo >= 5) unlockAchievement('combo-5');
+                    if (score >= 100) unlockAchievement('score-100');
+                    if (score >= 300) unlockAchievement('score-300');
+                    if (score >= 500) unlockAchievement('score-500');
 
                     // UI Feedback
                     document.getElementById('score-panel').style.transform = 'scale(1.2)';
@@ -3991,6 +4212,8 @@
         const btnPlay = document.getElementById('btn-play');
         const btnHowto = document.getElementById('btn-howto');
         const btnHowtoBack = document.getElementById('btn-howto-back');
+        const btnAchievements = document.getElementById('btn-achievements');
+        const btnAchBack = document.getElementById('btn-ach-back');
         const btnResetHighscore = document.getElementById('btn-reset-highscore');
 
         // localStorage can throw in a locked-down or sandboxed context (private
@@ -4014,6 +4237,102 @@
             }
         }
 
+        // --- STATS & ACHIEVEMENTS ---
+        // Lifetime counters, persisted the same defensive way as the high score:
+        // wrapped so a blocked storage context degrades to "nothing saved" rather
+        // than throwing and killing the rest of the script.
+        function loadJSON(key, fallback) {
+            try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+            catch (e) { return fallback; }
+        }
+        function saveJSON(key, value) {
+            try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ }
+        }
+
+        const STATS_KEY = 'beachHeistStats';
+        const stats = Object.assign({
+            gamesPlayed: 0, delivered: 0, stolen: 0, wipeouts: 0, fishStolen: 0,
+            effectsStolen: 0, diveBombHits: 0, gullCalls: 0, boosts: 0,
+            spectacles: 0, netCaptures: 0, sharkDeaths: 0,
+        }, loadJSON(STATS_KEY, {}));
+        function bumpStat(key, amount = 1) {
+            stats[key] = (stats[key] || 0) + amount;
+            saveJSON(STATS_KEY, stats);
+        }
+
+        const ACHIEVEMENTS = [
+            { id: 'first-heist', icon: '🪙', name: 'First Heist',          desc: 'Deliver your first stolen item' },
+            { id: 'combo-5',     icon: '🔥', name: 'Five-Finger Discount', desc: 'Reach a x5 combo in one run' },
+            { id: 'score-100',   icon: '💯', name: 'Century Club',        desc: 'Score 100+ in a single run' },
+            { id: 'score-300',   icon: '💰', name: 'High Roller',         desc: 'Score 300+ in a single run' },
+            { id: 'score-500',   icon: '👑', name: 'Legend of the Beach', desc: 'Score 500+ in a single run' },
+            { id: 'splat',       icon: '💩', name: 'Splat Happy',         desc: 'Land your first dive bomb' },
+            { id: 'raid',        icon: '📣', name: 'Mob Mentality',       desc: 'Call in the flock for the first time' },
+            { id: 'wipeout',     icon: '🏄', name: 'Wipeout!',            desc: 'Knock a rider off their board' },
+            { id: 'fish',        icon: '🐟', name: 'Line Robber',         desc: "Steal a fish off an angler's line" },
+            { id: 'effect',      icon: '🕶️', name: 'Second-Hand Shades',  desc: 'Lift a worn item off a beachgoer' },
+            { id: 'whale',       icon: '🐋', name: 'Whale Watcher',       desc: 'Trigger a whale breach' },
+            { id: 'dolphins',    icon: '🐬', name: 'Dolphin Whisperer',   desc: 'Trigger a dolphin school' },
+            { id: 'netted',      icon: '🥅', name: 'Netted!',             desc: "Get caught in an angler's net" },
+            { id: 'shark',       icon: '🦈', name: 'Jaws Bait',           desc: 'Get eaten by the shark' },
+            { id: 'dash',        icon: '⚡', name: 'Speed Demon',        desc: 'Use the dash for the first time' },
+            { id: 'round-5',     icon: '🏝️', name: 'Frequent Flyer',      desc: 'Reach round 5 in one session' },
+        ];
+        const ACH_KEY = 'beachHeistAchievements';
+        const unlockedAchievements = new Set(loadJSON(ACH_KEY, []));
+
+        const achToast = document.getElementById('achievement-toast');
+        const achToastIcon = document.getElementById('ach-toast-icon');
+        const achToastName = document.getElementById('ach-toast-name');
+        const achToastQueue = [];
+        let achToastBusy = false;
+
+        function processAchToastQueue() {
+            if (achToastBusy || achToastQueue.length === 0) return;
+            achToastBusy = true;
+            const def = achToastQueue.shift();
+            achToastIcon.textContent = def.icon;
+            achToastName.textContent = def.name;
+            achToast.classList.add('show');
+            setTimeout(() => {
+                achToast.classList.remove('show');
+                setTimeout(() => { achToastBusy = false; processAchToastQueue(); }, 400);
+            }, 2600);
+        }
+
+        function unlockAchievement(id) {
+            if (unlockedAchievements.has(id)) return;
+            const def = ACHIEVEMENTS.find(a => a.id === id);
+            if (!def) return;
+            unlockedAchievements.add(id);
+            saveJSON(ACH_KEY, [...unlockedAchievements]);
+            achToastQueue.push(def);
+            processAchToastQueue();
+            renderAchievementsPanel();
+        }
+
+        const achListEl = document.getElementById('ach-list');
+        const achUnlockedCountEl = document.getElementById('ach-unlocked-count');
+        const achTotalCountEl = document.getElementById('ach-total-count');
+        const menuAchCountEl = document.getElementById('menu-ach-count');
+        achTotalCountEl.textContent = ACHIEVEMENTS.length;
+
+        function renderAchievementsPanel() {
+            achListEl.innerHTML = ACHIEVEMENTS.map(a => {
+                const unlocked = unlockedAchievements.has(a.id);
+                return `<div class="ach-card${unlocked ? ' unlocked' : ''}">
+                    <div class="ach-icon">${a.icon}</div>
+                    <div class="ach-text">
+                        <div class="ach-name">${a.name}</div>
+                        <div class="ach-desc">${a.desc}</div>
+                    </div>
+                </div>`;
+            }).join('');
+            achUnlockedCountEl.textContent = unlockedAchievements.size;
+            menuAchCountEl.textContent = `(${unlockedAchievements.size}/${ACHIEVEMENTS.length})`;
+        }
+        renderAchievementsPanel();
+
         // Auto-advances after a beat, or immediately on any tap/click/keypress —
         // it's a brief studio card, not something worth making anyone wait through.
         let splashActive = true;
@@ -4030,6 +4349,8 @@
 
         btnHowto.addEventListener('click', () => startMenu.classList.add('howto-open'));
         btnHowtoBack.addEventListener('click', () => startMenu.classList.remove('howto-open'));
+        btnAchievements.addEventListener('click', () => startMenu.classList.add('ach-open'));
+        btnAchBack.addEventListener('click', () => startMenu.classList.remove('ach-open'));
         btnResetHighscore.addEventListener('click', () => {
             highScore = 0;
             writeHighScore(0);
@@ -4041,7 +4362,9 @@
             gameStarted = true;
             document.body.classList.remove('pregame');
             startMenu.classList.add('hidden');
+            bumpStat('gamesPlayed');
             animate();
+            setTimeout(fadeInstructions, 6000);   // fallback if they never flap
         }
         btnPlay.addEventListener('click', startGame);
 
