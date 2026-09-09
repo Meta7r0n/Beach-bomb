@@ -262,6 +262,63 @@
             visibility: hidden;
         }
 
+        /* --- TOUCH ZONE HINTS --- */
+        /* Left half of the screen steers, right half flaps. These two hints show only
+           once a touch session is detected (desktop never sees them), and each fades
+           for good the moment its own zone is actually used. */
+        .touch-hint {
+            position: absolute;
+            top: 52%;
+            transform: translateY(-50%);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            pointer-events: none;
+            z-index: 7;
+            opacity: 0.85;
+            transition: opacity 0.5s ease;
+            animation: touch-hint-pulse 1.8s ease-in-out infinite;
+        }
+        body.touch-input.pregame .touch-hint,
+        body.pregame .touch-hint {
+            display: none !important;   /* never during the menu, only once actually flying */
+        }
+        body.touch-input:not(.pregame) .touch-hint { display: flex; }
+        .touch-hint.faded { opacity: 0; }
+        #steer-hint { left: 8%; }
+        #flap-hint { right: 8%; }
+        .touch-hint-icon {
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            background: rgba(0,0,0,0.38);
+            border: 2px solid rgba(255,255,255,0.55);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.6rem;
+            backdrop-filter: blur(2px);
+        }
+        .touch-hint-label {
+            font-size: 0.68rem;
+            font-weight: 900;
+            letter-spacing: 0.5px;
+            color: #fff;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+            background: rgba(0,0,0,0.35);
+            padding: 3px 10px;
+            border-radius: 10px;
+        }
+        @keyframes touch-hint-pulse {
+            0%, 100% { transform: translateY(-50%) scale(1); }
+            50%      { transform: translateY(-50%) scale(1.08); }
+        }
+        @media (max-height: 420px) {
+            .touch-hint { top: 46%; }
+            .touch-hint-icon { width: 42px; height: 42px; font-size: 1.25rem; }
+        }
+
         /* --- SPLASH SCREEN --- */
         #splash-screen {
             position: fixed;
@@ -606,8 +663,8 @@
             <div class="howto-panel">
                 <div class="howto-heading">Controls</div>
                 <ul class="howto-list">
-                    <li><b>Flap</b> Hold to climb, release to glide</li>
-                    <li><b>Steer</b> Drag, or move the mouse</li>
+                    <li><b>Steer</b> Left side of the screen — drag (or move the mouse)</li>
+                    <li><b>Flap</b> Right side of the screen — hold to climb, release to glide</li>
                     <li><b>Dash</b> ⚡ button (or Space) — short speed boost</li>
                     <li><b>Dive bomb</b> 💩 button (or Q) — stuns nearby people</li>
                     <li><b>Gull call</b> 📣 button (or E) — flock raids an area</li>
@@ -650,7 +707,16 @@
     <div id="warning-banner"><div class="warn-text" id="warn-text"></div></div>
 
     <div id="instructions">
-        <div class="inst-text">Hold to Flap • Steer to Turn • Steal & Bank at the Nest</div>
+        <div class="inst-text">Drag to Steer • Hold to Flap • Steal & Bank at the Nest</div>
+    </div>
+
+    <div class="touch-hint" id="steer-hint">
+        <div class="touch-hint-icon">↔️</div>
+        <div class="touch-hint-label">DRAG TO STEER</div>
+    </div>
+    <div class="touch-hint" id="flap-hint">
+        <div class="touch-hint-icon">🪽</div>
+        <div class="touch-hint-label">HOLD TO FLAP</div>
     </div>
 
     <button class="ability-btn locked" id="btn-poop">
@@ -708,6 +774,19 @@
         // --- INPUT STATE ---
         let isPointerDown = false;
         let pointer = { x: 0, y: 0 };
+
+        // Touch gets its own dedicated split (left half steers, right half flaps),
+        // tracked per finger by identifier — see the INPUT HANDLING section below for
+        // why a single shared touch point can't drive both at once. Mouse/pen keep
+        // the original hover-steers / click-flaps behavior untouched throughout.
+        let hasTouchInput = false;   // true forever once any touch is seen this session
+        // Detected once at load, not reactively — a capability check, unlike
+        // hasTouchInput above. Used only to decide whether the zone hints are worth
+        // showing at all; the recentering behavior stays gated on real touch use.
+        const touchCapable = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+        let touchSteerId = null;     // identifier of the finger currently steering, or null
+        let touchSteerActive = false;
+        const touchFlapIds = new Set();   // any finger currently held in the flap zone
 
         // --- ART DIRECTION PALETTE (soft N64 low-poly) ---
         const PAL = {
@@ -3835,14 +3914,31 @@
         }
 
         // --- INPUT HANDLING ---
+        //
+        // Mouse/pen: unchanged from the original scheme. A mouse can hover without a
+        // button held, so steering (position) and flapping (button state) are already
+        // two independent signals — pointermove always feeds pointer.x/y, and
+        // pointerdown/up anywhere off an ability button toggles the flap.
+        //
+        // Touch has no hover, so that same "one input drives both" model breaks down:
+        // the only finger available to report a position is also the one whose
+        // down/up state was driving the flap, which is exactly why steering and
+        // flapping couldn't be separated on a touchscreen. Fixed by giving touch a
+        // dedicated split instead — left half of the screen steers (drag), right half
+        // flaps (hold) — with each finger tracked by its own identifier so a second
+        // finger starting one doesn't disturb the other already running.
+        //
+        // Pointer Events fire for touch too on modern browsers (alongside Touch
+        // Events, for the same physical contact), so without gating, a touch would
+        // get handled twice by two independent, uncoordinated code paths. The
+        // pointer-event handlers below explicitly ignore pointerType 'touch' so touch
+        // is only ever handled once, by the dedicated handlers underneath.
+        function updatePointerFromXY(clientX, clientY) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+        }
         function updatePointer(e) {
-            let clientX = e.clientX || (e.touches && e.touches[0].clientX);
-            let clientY = e.clientY || (e.touches && e.touches[0].clientY);
-
-            if (clientX !== undefined) {
-                pointer.x = (clientX / window.innerWidth) * 2 - 1;
-                pointer.y = -(clientY / window.innerHeight) * 2 + 1;
-            }
+            updatePointerFromXY(e.clientX, e.clientY);
         }
 
         // The persistent tip is only useful for the first few seconds — full detail
@@ -3856,35 +3952,93 @@
             instructionsEl.classList.add('faded');
         }
 
+        // Touch zone hints — see the CSS/markup for these. Shown from the moment
+        // gameplay starts (see startGame()) on any touch-capable device, since
+        // waiting for a real touch before revealing them would mean they only ever
+        // appear at the exact instant they'd need to be dismissed. Each fades out the
+        // moment its own control has actually been used, same as the instructions tip.
+        const steerHintEl = document.getElementById('steer-hint');
+        const flapHintEl = document.getElementById('flap-hint');
+        function dismissSteerHint() { steerHintEl.classList.add('faded'); }
+        function dismissFlapHint() { flapHintEl.classList.add('faded'); }
+
+        // --- Mouse / pen (Pointer Events, touch explicitly excluded) ---
         window.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'touch') return;   // handled exclusively by Touch Events below
             if (!gameStarted || isAbilityTarget(e)) return;   // tapping an ability must not flap
             isPointerDown = true;
             updatePointer(e);
             fadeInstructions();
         });
-        window.addEventListener('pointerup', () => {
+        window.addEventListener('pointerup', (e) => {
+            if (e.pointerType === 'touch') return;
             isPointerDown = false;
         });
-        window.addEventListener('pointermove', updatePointer);
-
-        // Touch specific to prevent issues
-        window.addEventListener('touchstart', (e) => {
-            if (!gameStarted || isAbilityTarget(e)) return;
-            e.preventDefault();   // blocks pull-to-refresh / double-tap zoom during flight
-            isPointerDown = true;
+        window.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'touch') return;
             updatePointer(e);
-            fadeInstructions();
-        }, {passive: false});
-        window.addEventListener('touchend', () => {
-            isPointerDown = false;
         });
+
+        // --- Touch: split into a steer zone (left half) and a flap zone (right half) ---
+        const STEER_ZONE_FRACTION = 0.5;
+
+        function classifyTouch(touch) {
+            // Hit-test each finger individually rather than trusting the event's own
+            // .target — a single touch* event can report several new touches at once
+            // (two fingers landing the same frame), and .target only ever reflects one
+            // of them, so per-touch elementFromPoint is what actually classifies each.
+            const el = document.elementFromPoint(touch.clientX, touch.clientY);
+            if (el && el.closest && el.closest('.ability-btn')) return 'ui';
+            return touch.clientX < window.innerWidth * STEER_ZONE_FRACTION ? 'steer' : 'flap';
+        }
+
+        window.addEventListener('touchstart', (e) => {
+            if (!gameStarted) return;
+            hasTouchInput = true;   // gates the steering recenter-ease in animate()
+            for (const touch of e.changedTouches) {
+                const zone = classifyTouch(touch);
+                if (zone === 'ui') continue;
+                e.preventDefault();   // blocks pull-to-refresh / double-tap zoom during flight
+                fadeInstructions();
+                if (zone === 'steer') {
+                    if (touchSteerId === null) {
+                        touchSteerId = touch.identifier;
+                        touchSteerActive = true;
+                        updatePointerFromXY(touch.clientX, touch.clientY);
+                        dismissSteerHint();
+                    }
+                } else {
+                    touchFlapIds.add(touch.identifier);
+                    isPointerDown = true;
+                    dismissFlapHint();
+                }
+            }
+        }, {passive: false});
+
         // A drag is what actually triggers iOS's rubber-band scroll/bounce, so this is
         // the one that needs preventDefault — a stationary tap on a button never fires
         // touchmove, so this can't interfere with any button's click.
         window.addEventListener('touchmove', (e) => {
-            if (e.cancelable) e.preventDefault();
-            updatePointer(e);
+            for (const touch of e.changedTouches) {
+                if (touch.identifier === touchSteerId) {
+                    if (e.cancelable) e.preventDefault();
+                    updatePointerFromXY(touch.clientX, touch.clientY);
+                }
+            }
         }, {passive: false});
+
+        function endTouch(e) {
+            for (const touch of e.changedTouches) {
+                if (touch.identifier === touchSteerId) {
+                    touchSteerId = null;
+                    touchSteerActive = false;   // eases back to straight flight, see animate()
+                }
+                touchFlapIds.delete(touch.identifier);
+            }
+            if (touchFlapIds.size === 0) isPointerDown = false;
+        }
+        window.addEventListener('touchend', endTouch);
+        window.addEventListener('touchcancel', endTouch);
 
         // Resize handler
         window.addEventListener('resize', () => {
@@ -3919,6 +4073,18 @@
             const dt = Math.min(delta, 0.05);
             gameTime += dt;
             if (respawnGrace > 0) respawnGrace -= dt;
+
+            // A touchscreen has no hover, so once the steering finger lifts there is no
+            // more live position feeding pointer.x/y — ease it back to neutral instead
+            // of leaving the bird stuck turning at whatever angle that finger last hit.
+            // Mouse/pen never touch this: hasTouchInput only ever becomes true once a
+            // real touch has been seen, so desktop steering is exactly as it always was.
+            if (hasTouchInput && !touchSteerActive) {
+                pointer.x *= 0.9;
+                pointer.y *= 0.9;
+                if (Math.abs(pointer.x) < 0.001) pointer.x = 0;
+                if (Math.abs(pointer.y) < 0.001) pointer.y = 0;
+            }
 
             // 1. BIRD MOVEMENT
             updateBoost(dt);
@@ -4361,6 +4527,7 @@
             if (gameStarted) return;
             gameStarted = true;
             document.body.classList.remove('pregame');
+            if (touchCapable) document.body.classList.add('touch-input');
             startMenu.classList.add('hidden');
             bumpStat('gamesPlayed');
             animate();
