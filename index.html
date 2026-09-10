@@ -22,6 +22,7 @@
             width: 100%;
             pointer-events: none;
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             padding: 15px;
             box-sizing: border-box;
@@ -54,6 +55,46 @@
             height: 100%;
             background: #ff3333;
             transition: width 0.2s, background-color 0.2s;
+        }
+        /* Wraps below both panels via flex-basis, so it never fights the score/chaos
+           panels for room no matter how tall they render on a given device. */
+        #health-bar-wrap {
+            order: 3;
+            flex: 0 0 100%;
+            margin-top: 10px;
+            display: flex;
+            justify-content: center;
+        }
+        #health-panel {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #27ae60;
+            padding: 6px 14px;
+        }
+        #health-bar-bg {
+            width: min(240px, 58vw);
+            height: 12px;
+            background: #eee;
+            border-radius: 6px;
+            overflow: hidden;
+            border: 2px solid #ccc;
+        }
+        #health-fill {
+            width: 100%;
+            height: 100%;
+            background: #2ecc71;
+            transition: width 0.25s ease, background-color 0.25s ease;
+        }
+        /* Short viewports (phones in landscape) hit their panel font clamp's max
+           size purely from width, so adding this row can otherwise push game-ui's
+           bottom edge down into the warning banner, which sits at a height-relative
+           30% from the top. Compact everything back down so the two never collide. */
+        @media (max-height: 460px) {
+            #score-panel, #chaos-panel, #health-panel { padding: 3px 9px; font-size: 0.85rem; }
+            #combo-panel, #round-panel { margin-top: 1px; }
+            #health-bar-wrap { margin-top: 2px; }
+            #health-bar-bg { height: 6px; }
         }
         #instructions {
             position: absolute;
@@ -507,6 +548,49 @@
             .menu-buttons { margin-top: 14px; gap: 9px; }
         }
 
+        /* --- END GAME MENU --- */
+        #end-game-menu {
+            position: fixed;
+            inset: 0;
+            z-index: 95;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(180deg, rgba(40,4,4,0.5) 0%, rgba(20,2,2,0.82) 100%);
+            transition: opacity 0.5s ease;
+        }
+        #end-game-menu.hidden { opacity: 0; pointer-events: none; }
+        .end-card { border-color: rgba(255,80,60,0.25); }
+        .end-headline {
+            font-size: clamp(1.5rem, 8vw, 2.5rem);
+            font-weight: 900;
+            color: #fff;
+            letter-spacing: 1px;
+            text-align: center;
+            text-shadow: 0 4px 16px rgba(0,0,0,0.6), 0 0 30px rgba(255,60,60,0.55);
+            transform: rotate(-2deg);
+            animation: splash-pop 0.5s cubic-bezier(0.2, 1.7, 0.4, 1) both;
+        }
+        .end-flavor {
+            margin: 12px 4px 0;
+            font-size: 0.88rem;
+            font-style: italic;
+            color: rgba(255,255,255,0.75);
+            line-height: 1.4;
+        }
+        .end-stats {
+            margin-top: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: center;
+        }
+        @media (max-height: 640px) {
+            .end-headline { font-size: clamp(1.2rem, 7vw, 1.8rem); }
+            .end-flavor { font-size: 0.78rem; margin-top: 8px; }
+            .end-stats { margin-top: 12px; }
+        }
+
         /* --- ACHIEVEMENTS PANEL --- */
         .ach-panel { display: none; text-align: left; }
         #start-menu.ach-open .menu-main { display: none; }
@@ -681,6 +765,7 @@
                     <li><b>Anglers</b> Net you if you get too close</li>
                     <li><b>Shark</b> Lurks in deep water offshore</li>
                     <li><b>Dolphins</b> Buzz them low to distract the beach</li>
+                    <li><b>Patrol</b> Catches you for good — steal their badges!</li>
                 </ul>
                 <div class="menu-buttons">
                     <button class="menu-btn secondary" id="btn-howto-back">BACK</button>
@@ -699,6 +784,27 @@
             CHAOS
             <div style="clear:both;"></div>
             <div id="chaos-bar-bg"><div id="chaos-fill"></div></div>
+        </div>
+        <div id="health-bar-wrap">
+            <div class="panel" id="health-panel">
+                HEALTH
+                <div id="health-bar-bg"><div id="health-fill"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="end-game-menu" class="hidden">
+        <div class="menu-card end-card">
+            <div class="end-headline" id="end-headline">CHOMP!</div>
+            <div class="end-flavor" id="end-flavor"></div>
+            <div class="end-stats">
+                <div class="menu-highscore">SCORE: <span id="end-score-val">0</span></div>
+                <div class="menu-highscore">BEST: <span id="end-best-val">0</span></div>
+            </div>
+            <div class="menu-buttons">
+                <button class="menu-btn primary" id="btn-play-again">PLAY AGAIN</button>
+                <button class="menu-btn secondary" id="btn-main-menu">MAIN MENU</button>
+            </div>
         </div>
     </div>
 
@@ -754,6 +860,9 @@
         let combo = 1;
         let chaos = 0;
         let round = 1;
+        const MAX_HEALTH = 100;
+        let health = MAX_HEALTH;
+        let gameOver = false;
 
         let carriedItem = null;
         const items = [];
@@ -1558,6 +1667,7 @@
                 dist: Infinity,
                 throwAnim: 0,
                 stun: 0,
+                arguing: 0,
                 wobble: Math.random() * Math.PI * 2
             });
         }
@@ -1966,6 +2076,27 @@
             return g;
         }
 
+        // --- BEACH PATROL BADGE ---
+        // A handful of beachgoers carry one of these each round. Freely stealable —
+        // no daze or distraction required — since the whole mechanic hinges on the
+        // player being able to swipe them before Beach Patrol comes checking.
+        function buildBadge() {
+            const g = new THREE.Group();
+            const card = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.05),
+                new THREE.MeshLambertMaterial({ color: 0xF4D03F }));
+            card.castShadow = true;
+            g.add(card);
+            const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0),
+                new THREE.MeshLambertMaterial({ color: 0xC0392B }));
+            star.position.z = 0.06;
+            g.add(star);
+            const lanyard = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.03, 5, 10),
+                new THREE.MeshLambertMaterial({ color: 0x2C3E50 }));
+            lanyard.position.y = 0.38;
+            g.add(lanyard);
+            return g;
+        }
+
         const itemTypes = [
             { name: 'fries',    build: buildFries,    pts: 10, y: 0.5 },
             { name: 'burger',   build: buildBurger,   pts: 10, y: 0.45 },
@@ -1982,7 +2113,9 @@
             // Fishing spoils — top tier, and deliberately scarce.
             { name: 'tacklebox',  build: buildTackleBox,  pts: 25, y: 0.3 },
             { name: 'bait',       build: buildBaitBucket, pts: 15, y: 0.4 },
-            { name: 'fish',       build: buildFish,       pts: 35, y: 0.4 }
+            { name: 'fish',       build: buildFish,       pts: 35, y: 0.4 },
+            // Beach badge — the rarest, highest-value theft in the game.
+            { name: 'badge',      build: buildBadge,      pts: 40, y: 0.3 }
         ];
         const itemTypeByName = {};
         itemTypes.forEach(t => { itemTypeByName[t.name] = t; });
@@ -2043,6 +2176,28 @@
             h.mesh.add(mesh);
             h.loot = { mesh, type };
         });
+
+        // --- BEACH BADGES ---
+        // Exactly BADGE_COUNT beachgoers are handed a physical badge this round —
+        // Beach Patrol only ever checks for these, never for anything else a
+        // beachgoer might be carrying.
+        const BADGE_COUNT = 10;
+        {
+            const badgeType = itemTypeByName['badge'];
+            const order = humans.map((_, i) => i);
+            for (let i = order.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [order[i], order[j]] = [order[j], order[i]];
+            }
+            order.slice(0, BADGE_COUNT).forEach(i => {
+                const h = humans[i];
+                const mesh = badgeType.build();
+                mesh.scale.setScalar(0.55);
+                mesh.position.set(0, 2.3, 0.55);
+                h.mesh.add(mesh);
+                h.badge = { mesh, stolen: false, reported: false, checked: false };
+            });
+        }
 
         // Items with a home (a fisherman's gear) always go back to it, so the fishing
         // spot stays stocked instead of being slowly scattered across the beach.
@@ -2816,7 +2971,7 @@
                     lg.arms.forEach(a => { a.rotation.z = 0.1; });
 
                     if (dist < 4.2 && altitude < 8) {
-                        bustPlayer(g.position, 'The lifeguard grabbed it!');
+                        bustPlayer(g.position, 'The lifeguard grabbed it!', 20);
                         lg.state = 'return';
                         lg.cooldown = 10;
                     } else if (lg.timer > 11 || dist > LG_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0) {
@@ -2843,6 +2998,238 @@
                 }
             });
             return chasing;
+        }
+
+        // --- HAZARD: BEACH PATROL ---
+        // A single ATV+rider unit that slowly loops the beach, pausing to "check"
+        // each badge-holding NPC exactly once. Checking is silent unless that NPC's
+        // badge was stolen and never reported — then it kicks off a chaos-raising
+        // argument that distracts a handful of nearby NPCs (and the patrol itself)
+        // for half a minute. Outside of that, it's also a slow, patient hunter: get
+        // caught carrying loot too close for too long and it's game over.
+        function buildATV() {
+            const g = new THREE.Group();
+            const bodyMat = new THREE.MeshLambertMaterial({ color: 0xE8B94A });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2.6), bodyMat);
+            body.position.y = 0.9;
+            body.castShadow = true;
+            g.add(body);
+
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.3, 1.1),
+                new THREE.MeshLambertMaterial({ color: 0x2C3E50 }));
+            seat.position.set(0, 1.25, 0.1);
+            g.add(seat);
+
+            const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 10);
+            const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1B1B1B });
+            [[-0.85, 0.45, 0.9], [0.85, 0.45, 0.9], [-0.85, 0.45, -0.9], [0.85, 0.45, -0.9]].forEach(([x, y, z]) => {
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(x, y, z);
+                wheel.castShadow = true;
+                g.add(wheel);
+            });
+
+            const barMat = new THREE.MeshLambertMaterial({ color: 0x7F8C8D });
+            const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), barMat);
+            handlebar.rotation.z = Math.PI / 2;
+            handlebar.position.set(0, 1.5, 1.15);
+            g.add(handlebar);
+
+            const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 5), barMat);
+            flagPole.position.set(-0.7, 1.9, -1.1);
+            g.add(flagPole);
+            const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.32),
+                new THREE.MeshLambertMaterial({ color: 0xE74C3C, side: THREE.DoubleSide }));
+            flag.position.set(-0.45, 2.5, -1.1);
+            g.add(flag);
+            return g;
+        }
+
+        function buildPatrolOfficer() {
+            const person = buildPerson({
+                skin: new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]),
+                swimColor: new THREE.Color(0x3B5323),
+                shirtColor: 0xD9B26F,
+                hairColor: randomHairColor()
+            });
+
+            const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.5, 0.3, 10),
+                new THREE.MeshLambertMaterial({ color: 0x3B5323 }));
+            cap.position.y = 3.5;
+            person.group.add(cap);
+            const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 10, 1, false, 0, Math.PI),
+                new THREE.MeshLambertMaterial({ color: 0x2E4019 }));
+            brim.position.set(0, 3.36, 0.24);
+            brim.scale.z = 1.4;
+            person.group.add(brim);
+
+            const alert = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.42, 0),
+                new THREE.MeshLambertMaterial({ color: 0xFF3B30, emissive: 0x661009 })
+            );
+            alert.position.y = 4.3;
+            alert.visible = false;
+            person.group.add(alert);
+
+            return { ...person, alert };
+        }
+
+        // A wandering loop across the beach — not a straight there-and-back, so the
+        // patrol reads as patrolling rather than pacing.
+        const PATROL_WAYPOINTS = [
+            { x: -100, z: -20 }, { x: -60, z: -90 }, { x: -20, z: -30 }, { x: 20, z: -95 },
+            { x: 60, z: -25 }, { x: 100, z: -85 }, { x: 100, z: -20 }, { x: -100, z: -85 }
+        ];
+        const PATROL_SPEED = 7;
+        const PATROL_CHASE_SPEED = 13;
+        const PATROL_NOTICE_RANGE = 24;
+        const PATROL_NOTICE_TIME = 1.8;
+        const PATROL_GIVE_UP_RANGE = 55;
+        const PATROL_CHECK_RADIUS = 7;
+        const PATROL_CHECK_TIME = 1.2;
+        const PATROL_ARGUE_TIME = 30;
+        const PATROL_ARGUE_RADIUS = 18;
+        const PATROL_ARGUE_MAX_NEARBY = 5;
+
+        const patrolOfficer = buildPatrolOfficer();
+        patrolOfficer.group.position.set(0, 1.3, 0.05);
+        const patrolBody = buildATV();
+        patrolBody.add(patrolOfficer.group);
+        {
+            const start = PATROL_WAYPOINTS[0];
+            patrolBody.position.set(start.x, terrainHeight(start.x, start.z), start.z);
+        }
+        scene.add(patrolBody);
+
+        let patrolWaypointIdx = 0;
+        let patrolState = 'drive';   // drive | checking | chase | arguing
+        let patrolTimer = 0;
+        let patrolSuspicion = 0;
+        let patrolCheckTarget = null;
+
+        // Argues the checked NPC (and up to PATROL_ARGUE_MAX_NEARBY of their
+        // neighbours) into a 30-second distraction, and pulls the patrol itself off
+        // duty for the same window — the whole point of stealing a badge.
+        function triggerArgument(h) {
+            chaos = Math.min(100, chaos + 20);
+            h.badge.reported = true;
+            h.arguing = PATROL_ARGUE_TIME;
+
+            const nearby = humans.filter(o => o !== h).map(o => ({
+                o, d: Math.hypot(o.mesh.position.x - h.mesh.position.x, o.mesh.position.z - h.mesh.position.z)
+            })).filter(e => e.d < PATROL_ARGUE_RADIUS).sort((a, b) => a.d - b.d).slice(0, PATROL_ARGUE_MAX_NEARBY);
+            nearby.forEach(e => { e.o.arguing = PATROL_ARGUE_TIME; });
+
+            showBanner('An argument breaks out with Beach Patrol!', '#8E44AD', 2.2, 3);
+            bumpStat('argumentsStarted');
+            unlockAchievement('chaos-agent');
+        }
+
+        function updateBeachPatrol(dt, time) {
+            const p = seagull.position;
+            const g = patrolBody;
+            const altitude = p.y - Math.max(terrainHeight(p.x, p.z), WATER_LEVEL);
+
+            if (patrolState === 'arguing') {
+                patrolTimer -= dt;
+                patrolOfficer.alert.visible = false;
+                if (patrolTimer <= 0) { patrolState = 'drive'; patrolTimer = 0; }
+                return false;
+            }
+
+            if (patrolState === 'checking') {
+                patrolTimer += dt;
+                if (patrolTimer >= PATROL_CHECK_TIME) {
+                    const h = patrolCheckTarget;
+                    patrolCheckTarget = null;
+                    patrolTimer = 0;
+                    if (h && h.badge) {
+                        h.badge.checked = true;
+                        if (h.badge.stolen && !h.badge.reported) {
+                            triggerArgument(h);
+                            patrolState = 'arguing';
+                            patrolTimer = PATROL_ARGUE_TIME;
+                            return false;
+                        }
+                    }
+                    patrolState = 'drive';
+                }
+                return false;
+            }
+
+            if (patrolState === 'chase') {
+                patrolTimer += dt;
+                const dx = p.x - g.position.x, dz = p.z - g.position.z;
+                const dist = Math.max(Math.hypot(dx, dz), 0.001);
+                g.position.x += (dx / dist) * PATROL_CHASE_SPEED * dt;
+                g.position.z += (dz / dist) * PATROL_CHASE_SPEED * dt;
+                g.position.y = terrainHeight(g.position.x, g.position.z);
+                g.rotation.y = Math.atan2(dx, dz);
+                patrolOfficer.alert.visible = true;
+                patrolOfficer.alert.scale.setScalar(1);
+                patrolOfficer.alert.material.color.setHex(0xFF3B30);
+                patrolOfficer.alert.rotation.y += dt * 3;
+
+                if (dist < 4.5 && altitude < 8) {
+                    endGame('patrol');
+                    return true;
+                } else if (patrolTimer > 11 || dist > PATROL_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0) {
+                    patrolState = 'drive';
+                    patrolTimer = 0;
+                    patrolSuspicion = 0;
+                }
+                return true;
+            }
+
+            // state === 'drive'
+            const target = PATROL_WAYPOINTS[patrolWaypointIdx];
+            const wx = target.x - g.position.x, wz = target.z - g.position.z;
+            const wdist = Math.hypot(wx, wz);
+            if (wdist < 3) {
+                patrolWaypointIdx = (patrolWaypointIdx + 1) % PATROL_WAYPOINTS.length;
+            } else {
+                g.position.x += (wx / wdist) * PATROL_SPEED * dt;
+                g.position.z += (wz / wdist) * PATROL_SPEED * dt;
+                g.position.y = terrainHeight(g.position.x, g.position.z);
+                g.rotation.y = Math.atan2(wx, wz);
+            }
+
+            // Drive-by badge checks — each badge-holder gets exactly one, ever.
+            for (let i = 0; i < humans.length; i++) {
+                const h = humans[i];
+                if (!h.badge || h.badge.checked) continue;
+                const d = Math.hypot(g.position.x - h.mesh.position.x, g.position.z - h.mesh.position.z);
+                if (d < PATROL_CHECK_RADIUS) {
+                    patrolState = 'checking';
+                    patrolTimer = 0;
+                    patrolCheckTarget = h;
+                    return false;
+                }
+            }
+
+            // Suspicion of the player, same shape as the lifeguards.
+            const dx = p.x - g.position.x, dz = p.z - g.position.z;
+            const dist = Math.max(Math.hypot(dx, dz), 0.001);
+            const provoked = carriedItem || chaos > 55;
+            const inSight = provoked && respawnGrace <= 0 && dist < PATROL_NOTICE_RANGE && altitude < 14;
+            if (inSight) {
+                patrolSuspicion = Math.min(PATROL_NOTICE_TIME, patrolSuspicion + dt);
+            } else {
+                patrolSuspicion = Math.max(0, patrolSuspicion - dt * 1.5);
+            }
+            const t = patrolSuspicion / PATROL_NOTICE_TIME;
+            patrolOfficer.alert.visible = t > 0.15;
+            patrolOfficer.alert.scale.setScalar(0.45 + t * 0.55);
+            patrolOfficer.alert.material.color.copy(lerpColor(0xFFC531, 0xFF3B30, t));
+            patrolOfficer.alert.rotation.y += dt * 2;
+            if (patrolSuspicion >= PATROL_NOTICE_TIME) {
+                patrolState = 'chase';
+                patrolTimer = 0;
+                patrolSuspicion = 0;
+                return true;
+            }
+            return false;
         }
 
         // --- THE FISHING END ---
@@ -3021,6 +3408,7 @@
             showBanner('NETTED! The angler got you', '#1F618D', 2.2, 4);
             bumpStat('netCaptures');
             unlockAchievement('netted');
+            damagePlayer(25, 'net');
         }
 
         function releaseFromNet() {
@@ -3132,7 +3520,7 @@
             for (let i = 0; i < humans.length; i++) {
                 const h = humans[i];
                 if (!h.loot) continue;
-                if (!(h.stun > 0 || inRaid(h.mesh.position))) continue;
+                if (!(h.stun > 0 || inRaid(h.mesh.position) || h.arguing > 0)) continue;
                 if (p.distanceTo(h.mesh.position) > 5.5) continue;
                 const loot = h.loot;
                 h.loot = null;
@@ -3180,6 +3568,27 @@
                 showBanner('Fish off the line! +' + type.pts, '#1A5276', 1.9, 3);
                 bumpStat('fishStolen');
                 unlockAchievement('fish');
+                return true;
+            }
+            return false;
+        }
+
+        // Badges are the one theft that needs no daze or distraction first — the
+        // whole mechanic depends on the player being able to lift one in passing,
+        // long before Beach Patrol ever comes around to check for it.
+        let badgesBankedThisRun = 0;
+        function tryStealBadge() {
+            const p = seagull.position;
+            for (let i = 0; i < humans.length; i++) {
+                const h = humans[i];
+                if (!h.badge || h.badge.stolen) continue;
+                if (p.distanceTo(h.mesh.position) > 4.5) continue;
+                const badge = h.badge;
+                badge.stolen = true;
+                grabAsItem(badge.mesh, itemTypeByName['badge'], { oneShot: true });
+                showBanner('Swiped their beach badge!', '#B7950B', 1.7, 2);
+                bumpStat('badgesStolen');
+                unlockAchievement('badge');
                 return true;
             }
             return false;
@@ -3233,7 +3642,7 @@
                     r.mesh.position.distanceTo(seagull.position) < 2.8;
                 const landed = r.mesh.position.y < terrainHeight(r.mesh.position.x, r.mesh.position.z) - 0.5;
 
-                if (hit) bustPlayer(r.mesh.position, 'Ouch! Rock to the wing!');
+                if (hit) bustPlayer(r.mesh.position, 'Ouch! Rock to the wing!', 15);
                 if (hit || landed || r.life <= 0) {
                     scene.remove(r.mesh);
                     rocks.splice(i, 1);
@@ -3831,8 +4240,30 @@
             setTimeout(() => { dmgOverlay.style.opacity = 0; }, 200);
         }
 
+        // --- HEALTH & GAME OVER ---
+        function updateHealthUI() {
+            const pct = Math.max(0, health / MAX_HEALTH * 100);
+            uiHealthFill.style.width = pct + '%';
+            uiHealthFill.style.backgroundColor = pct > 50 ? '#2ecc71' : (pct > 20 ? '#f1c40f' : '#e74c3c');
+        }
+
+        // The single funnel every hazard's damage passes through. Returns true if
+        // this hit ended the game, so a caller can skip whatever recovery/respawn
+        // logic it would otherwise run — there's no health regeneration, so once
+        // it's gone, every hazard's damage is permanent for the rest of the run.
+        function damagePlayer(amount, cause) {
+            if (gameOver) return true;
+            health = Math.max(0, health - amount);
+            updateHealthUI();
+            if (health <= 0) {
+                endGame(cause);
+                return true;
+            }
+            return false;
+        }
+
         // Knocked about but not killed: you lose the loot and the combo.
-        function bustPlayer(atPos, message) {
+        function bustPlayer(atPos, message, damage = 8) {
             if (playerFrozen || respawnGrace > 0) return;
             if (carriedItem) {
                 seagull.remove(carriedItem.mesh);
@@ -3848,9 +4279,11 @@
             flashDamage();
             seagull.position.y += 5;
             if (message) showBanner(message, '#c0392b', 1.4);
+            damagePlayer(damage, 'bust');
         }
 
-        // Eaten: the round ends and you start again from the nest.
+        // Eaten: the round ends and you start again from the nest — unless that
+        // last hit was also the one that finally drained your health.
         function chompPlayer() {
             if (carriedItem) {
                 seagull.remove(carriedItem.mesh);
@@ -3881,9 +4314,10 @@
             flashDamage();
             deathSplash.classList.add('show');
 
+            const over = damagePlayer(50, 'shark');
             setTimeout(() => {
                 deathSplash.classList.remove('show');
-                respawnAtRock();
+                if (!over) respawnAtRock();
             }, 1400);
         }
 
@@ -4053,6 +4487,7 @@
         const uiCombo = document.getElementById('combo-val');
         const uiRound = document.getElementById('round-val');
         const uiChaosFill = document.getElementById('chaos-fill');
+        const uiHealthFill = document.getElementById('health-fill');
         const dmgOverlay = document.getElementById('damage-overlay');
         const safeZonePointer = document.getElementById('safe-zone-pointer');
         const warnBanner = document.getElementById('warning-banner');
@@ -4065,6 +4500,9 @@
 
         function animate() {
             requestAnimationFrame(animate);
+            // Once the end-game menu is up there's nothing left to simulate — freeze
+            // the last frame in place rather than tearing down every subsystem.
+            if (gameOver) { renderer.render(scene, camera); return; }
             const time = Date.now();
             const delta = clock.getDelta();
 
@@ -4235,6 +4673,7 @@
                 // Then the guarded stuff: worn effects, downed surfers, fish on a line.
                 if (!carriedItem) tryStealPersonalEffects();
                 if (!carriedItem) tryStealFish();
+                if (!carriedItem) tryStealBadge();
             } else {
                 safeZonePointer.style.opacity = '1';
 
@@ -4258,6 +4697,11 @@
                     if (score >= 100) unlockAchievement('score-100');
                     if (score >= 300) unlockAchievement('score-300');
                     if (score >= 500) unlockAchievement('score-500');
+                    if (carriedItem.type.name === 'badge') {
+                        bumpStat('badgesBanked');
+                        badgesBankedThisRun++;
+                        if (badgesBankedThisRun >= BADGE_COUNT) unlockAchievement('badge-collector');
+                    }
 
                     // UI Feedback
                     document.getElementById('score-panel').style.transform = 'scale(1.2)';
@@ -4286,22 +4730,31 @@
                 h.dist = dist;
 
                 if (h.stun > 0) h.stun -= dt;
+                if (h.arguing > 0) h.arguing -= dt;
                 const dazed = h.stun > 0;
                 const gawking = !dazed && inRaid(h.mesh.position);
                 const rubbernecking = !dazed && (h.watch === 'toShore' || h.watch === 'watching');
+                const arguing = !dazed && !gawking && !rubbernecking && h.arguing > 0;
                 // A dazed or distracted beachgoer notices nothing, throws nothing and
                 // cannot bust you — that is the whole point of every distraction.
-                h.alert = !dazed && !gawking && !rubbernecking && dist < detectionRadius;
+                h.alert = !dazed && !gawking && !rubbernecking && !arguing && dist < detectionRadius;
 
-                if (dazed || gawking || rubbernecking) {
+                if (dazed || gawking || rubbernecking || arguing) {
                     h.splat.visible = dazed;
                     h.head.material.color.copy(dazed ? STUN_COLOR : h.skin);
                     // Watchers are posed by updateSpectacleWatchers; leave them be.
-                    if (!rubbernecking) {
+                    if (!rubbernecking && !arguing) {
                         h.arms.forEach(a => { a.rotation.x = -2.3; });
                         h.mesh.rotation.z = Math.sin(time * (dazed ? 0.012 : 0.02) + h.wobble) * 0.18;
                         // Stunned they slump in place; distracted they hop and stare upward.
                         h.mesh.position.y = h.baseY + (gawking ? Math.abs(Math.sin(time * 0.02 + h.wobble)) * 1.3 : 0);
+                    } else if (arguing) {
+                        // Frustrated arm-waving at Beach Patrol, distinct from the
+                        // goo-covered slump of a dazed beachgoer.
+                        h.arms.forEach((a, i) => { a.rotation.x = -1.2 + Math.sin(time * 0.025 + h.wobble + i * 2) * 0.9; });
+                        h.mesh.rotation.z = Math.sin(time * 0.03 + h.wobble) * 0.14;
+                        h.mesh.position.y = h.baseY;
+                        h.mesh.lookAt(patrolBody.position.x, h.mesh.position.y, patrolBody.position.z);
                     }
                 } else {
                     h.splat.visible = false;
@@ -4359,6 +4812,9 @@
             if (updateLifeguards(dt, time)) {
                 showBanner('LIFEGUARD ON YOUR TAIL!', '#e67e22', 0.3, 2);
             }
+            if (updateBeachPatrol(dt, time) && !gameOver) {
+                showBanner('BEACH PATROL ON YOUR TAIL!', '#8E44AD', 0.3, 2);
+            }
             if (updateShark(dt, time)) {
                 showBanner('DEEP WATER — TURN BACK!', '#c0392b', 0.3, 3);
             }
@@ -4382,6 +4838,14 @@
         const btnAchBack = document.getElementById('btn-ach-back');
         const btnResetHighscore = document.getElementById('btn-reset-highscore');
 
+        const endGameMenu = document.getElementById('end-game-menu');
+        const endHeadline = document.getElementById('end-headline');
+        const endFlavor = document.getElementById('end-flavor');
+        const endScoreVal = document.getElementById('end-score-val');
+        const endBestVal = document.getElementById('end-best-val');
+        const btnPlayAgain = document.getElementById('btn-play-again');
+        const btnMainMenu = document.getElementById('btn-main-menu');
+
         // localStorage can throw in a locked-down or sandboxed context (private
         // browsing, embedded iframes) — the high score is a nice-to-have, so a
         // failure here should never be able to take the rest of the page down.
@@ -4403,6 +4867,69 @@
             }
         }
 
+        // --- GAME OVER ---
+        // Dark-humor sign-off lines. Beach Patrol gets its own pool — being "put
+        // down" is a categorically more final event than getting winged by a rock
+        // or netted, and reads better with a colder, more bureaucratic tone.
+        const END_FLAVOR = {
+            general: [
+                'Death by a thousand sunburns. The beach wins this round.',
+                'Your wings gave out right around the time your luck did.',
+                'Somewhere, a lifeguard is filing a very strange incident report.',
+                'The tide comes in, the tide goes out. You, however, do not.',
+                'Turns out seagulls have a health bar too. Who knew.',
+                'You are now a cautionary tale told to chicks in the nest.',
+                'A screech, a splash, a slow-motion faceplant into the sand.'
+            ],
+            patrol: [
+                "Beach Patrol has zero jurisdiction over seagulls. They did it anyway.",
+                "Somewhere there's now a folder labeled 'Bird Incident' at the ranger station.",
+                'You have been formally, and permanently, asked to leave the beach.',
+                'The badge program has one fewer thief to worry about tonight.',
+                'Turns out the ATV was faster than you thought. Much faster.',
+                'Filed under: seagulls, formerly a problem.'
+            ]
+        };
+        function randomFlavor(pool) { return pool[Math.floor(Math.random() * pool.length)]; }
+
+        function endGame(cause) {
+            if (gameOver) return;
+            gameOver = true;
+            playerFrozen = true;
+            gameStarted = false;
+            saveHighScoreIfBeaten();
+
+            if (cause === 'patrol') {
+                bumpStat('patrolCatches');
+                unlockAchievement('put-down');
+            }
+
+            seagull.visible = false;
+            flashDamage();
+
+            endHeadline.textContent = cause === 'patrol' ? 'PUT DOWN'
+                : cause === 'shark' ? 'CHOMP!' : 'BUSTED FOR GOOD';
+            endFlavor.textContent = randomFlavor(cause === 'patrol' ? END_FLAVOR.patrol : END_FLAVOR.general);
+            endScoreVal.textContent = score;
+            endBestVal.textContent = highScore;
+
+            setTimeout(() => { endGameMenu.classList.remove('hidden'); }, 500);
+        }
+
+        // Both buttons hand off to a full reload rather than trying to hand-reset
+        // every subsystem in place — with ~15 interconnected hazard/item/human
+        // systems that risks subtle carry-over bugs, while localStorage (high
+        // score, stats, achievements) survives a reload untouched.
+        btnPlayAgain.addEventListener('click', () => {
+            try { sessionStorage.setItem('bh_autoplay', '1'); sessionStorage.setItem('bh_skipsplash', '1'); }
+            catch (e) { /* ignore */ }
+            location.reload();
+        });
+        btnMainMenu.addEventListener('click', () => {
+            try { sessionStorage.setItem('bh_skipsplash', '1'); } catch (e) { /* ignore */ }
+            location.reload();
+        });
+
         // --- STATS & ACHIEVEMENTS ---
         // Lifetime counters, persisted the same defensive way as the high score:
         // wrapped so a blocked storage context degrades to "nothing saved" rather
@@ -4420,6 +4947,7 @@
             gamesPlayed: 0, delivered: 0, stolen: 0, wipeouts: 0, fishStolen: 0,
             effectsStolen: 0, diveBombHits: 0, gullCalls: 0, boosts: 0,
             spectacles: 0, netCaptures: 0, sharkDeaths: 0,
+            badgesStolen: 0, badgesBanked: 0, argumentsStarted: 0, patrolCatches: 0,
         }, loadJSON(STATS_KEY, {}));
         function bumpStat(key, amount = 1) {
             stats[key] = (stats[key] || 0) + amount;
@@ -4443,6 +4971,10 @@
             { id: 'shark',       icon: '🦈', name: 'Jaws Bait',           desc: 'Get eaten by the shark' },
             { id: 'dash',        icon: '⚡', name: 'Speed Demon',        desc: 'Use the dash for the first time' },
             { id: 'round-5',     icon: '🏝️', name: 'Frequent Flyer',      desc: 'Reach round 5 in one session' },
+            { id: 'badge',           icon: '🎖️', name: 'Badge Bandit',      desc: 'Steal a beach badge' },
+            { id: 'badge-collector', icon: '🏅', name: 'Full Confiscation', desc: 'Bank all 10 beach badges in one run' },
+            { id: 'chaos-agent',     icon: '🎭', name: 'Chaos Agent',       desc: 'Get an NPC to argue with Beach Patrol' },
+            { id: 'put-down',        icon: '🚔', name: 'Put Down',          desc: 'Get caught by Beach Patrol' },
         ];
         const ACH_KEY = 'beachHeistAchievements';
         const unlockedAchievements = new Set(loadJSON(ACH_KEY, []));
@@ -4541,6 +5073,28 @@
         camera.position.set(0, 46, 34);
         camera.lookAt(0, 4, -60);
         renderer.render(scene, camera);
+
+        // One-shot flags set by the end-game menu buttons before a reload, so
+        // "Play Again"/"Main Menu" land you back where you asked rather than
+        // making you sit through the studio splash again every time.
+        (function applyBootFlags() {
+            let autoplay = false, skipSplash = false;
+            try {
+                autoplay = sessionStorage.getItem('bh_autoplay') === '1';
+                skipSplash = sessionStorage.getItem('bh_skipsplash') === '1';
+                sessionStorage.removeItem('bh_autoplay');
+                sessionStorage.removeItem('bh_skipsplash');
+            } catch (e) { /* ignore */ }
+            if (autoplay) {
+                splashActive = false;
+                splashScreen.classList.add('hidden');
+                startGame();
+            } else if (skipSplash) {
+                splashActive = false;
+                splashScreen.classList.add('hidden');
+                startMenu.classList.remove('hidden');
+            }
+        })();
     </script>
 </body>
 </html>
