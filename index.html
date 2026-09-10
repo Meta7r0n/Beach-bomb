@@ -208,10 +208,11 @@
             -webkit-tap-highlight-color: transparent;
             transition: opacity 0.25s, top 0.25s;
         }
-        /* A compact 2x2 grid pinned top-right — poop/boost on row one, call/flap on
-           row two — clear of the warning banner and safe-zone pointer above it (both
-           full-width and centered, but transient) and the steer hint below it. The
-           whole bottom of the screen stays free for dragging. */
+        /* A compact 3x2 grid pinned top-right — perch/poop/boost on row one, call/flap
+           below them — clear of the warning banner and safe-zone pointer above it
+           (both full-width and centered, but transient) and the steer hint below it.
+           The whole bottom of the screen stays free for dragging. */
+        #btn-perch { top: 260px; right: 162px; }
         #btn-poop  { top: 260px; right: 90px; }
         #btn-boost { top: 260px; right: 18px; }
         #btn-call  { top: 332px; right: 90px; }
@@ -223,6 +224,11 @@
             box-shadow: 0 0 18px rgba(90, 224, 255, 0.7);
         }
         #btn-flap.holding { transform: scale(0.94); }
+        #btn-perch.firing .face {
+            background: rgba(26, 188, 156, 0.95);
+            border-color: #7CF5D8;
+            box-shadow: 0 0 18px rgba(124, 245, 216, 0.75);
+        }
         /* The ring is the charge meter: a conic sweep driven by --p */
         .ability-btn .ring {
             position: absolute;
@@ -233,6 +239,7 @@
         #btn-poop .ring  { --fill: #C9A227; }
         #btn-boost .ring { --fill: #29B6D8; }
         #btn-call .ring  { --fill: #9B59B6; }
+        #btn-perch .ring { --fill: #1ABC9C; }
         .ability-btn .face {
             position: absolute;
             top: 6px; left: 6px; right: 6px; bottom: 6px;
@@ -284,10 +291,11 @@
             50%      { transform: scale(1.09); }
         }
         @media (max-width: 520px) {
-            /* Same 2x2 grid, just smaller and pulled up a little — there's less
+            /* Same 3x2 grid, just smaller and pulled up a little — there's less
                vertical gap between the warning banner and the steer hint here. */
             .ability-btn { width: 46px; height: 46px; }
             .ability-btn .ab-icon { font-size: 1.05rem; }
+            #btn-perch { top: 292px; right: 130px; }
             #btn-poop  { top: 292px; right: 74px; }
             #btn-boost { top: 292px; right: 18px; }
             #btn-call  { top: 348px; right: 74px; }
@@ -301,6 +309,7 @@
                the banner and the hint. */
             .ability-btn { width: 36px; height: 36px; top: 150px !important; }
             .ability-btn .ab-icon { font-size: 0.85rem; }
+            #btn-perch { right: 194px; }
             #btn-poop  { right: 150px; }
             #btn-boost { right: 106px; }
             #btn-call  { right: 62px; }
@@ -766,6 +775,7 @@
                     <li><b>Dash</b> ⚡ button (or Space) — short speed boost</li>
                     <li><b>Dive bomb</b> 💩 button (or Q) — stuns nearby people</li>
                     <li><b>Gull call</b> 📣 button (or E) — flock raids an area</li>
+                    <li><b>Perch</b> 🌴 button (or R) — hide on a tree/rock/umbrella</li>
                 </ul>
                 <div class="howto-heading">Goal</div>
                 <ul class="howto-list">
@@ -830,6 +840,12 @@
         <div class="touch-hint-label">DRAG TO STEER</div>
     </div>
 
+    <button class="ability-btn locked" id="btn-perch">
+        <div class="ring"></div>
+        <div class="face"><span class="ab-icon">🌴</span><span class="ab-key">R</span></div>
+        <div class="ab-req" id="req-perch">SCORE 75</div>
+    </button>
+
     <button class="ability-btn locked" id="btn-poop">
         <div class="ring"></div>
         <div class="face"><span class="ab-icon">💩</span><span class="ab-key">Q</span></div>
@@ -881,11 +897,18 @@
         const humans = [];
         const umbrellas = [];
 
-        // Hazard/round state. playerFrozen halts flight during the shark cinematic;
-        // respawnGrace keeps every hazard off the player's back right after a respawn.
+        // Hazard/round state. playerFrozen halts flight during the shark cinematic
+        // (and, later, while perched); respawnGrace keeps every hazard off the
+        // player's back right after a respawn.
         let gameTime = 0;
         let playerFrozen = false;
         let respawnGrace = 2.5;
+
+        // True for the duration of a perch — see the SEAGULL DEFENCE SYSTEM section
+        // for the ability itself. Kept separate from playerFrozen (which it also
+        // sets) purely so the wing/pose animation can tell "perched" apart from
+        // "frozen for some other reason" and pick the right idle pose.
+        let perched = false;
 
         // Flips true once Play is pressed. Gates input so nothing on the splash
         // screen or start menu can reach the bird, and gates the render loop so
@@ -2949,7 +2972,7 @@
                     // then builds for a beat before anyone commits, so you get a moment
                     // to climb away instead of being pounced on the instant you grab something.
                     const provoked = carriedItem || chaos > 55;
-                    const inSight = lg.cooldown <= 0 && provoked && respawnGrace <= 0 &&
+                    const inSight = lg.cooldown <= 0 && provoked && respawnGrace <= 0 && !playerFrozen &&
                         dist < LG_NOTICE_RANGE && altitude < 14 && activeChasers < LG_MAX_CHASERS;
 
                     if (inSight) {
@@ -2996,11 +3019,11 @@
                     lg.arms[1].rotation.x = cyc * 0.75;
                     lg.arms.forEach(a => { a.rotation.z = 0.1; });
 
-                    if (dist < 4.2 && altitude < 8) {
+                    if (dist < 4.2 && altitude < 8 && !playerFrozen) {
                         bustPlayer(g.position, 'The lifeguard grabbed it!', 2);
                         lg.state = 'return';
                         lg.cooldown = 10;
-                    } else if (lg.timer > 11 || dist > LG_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0) {
+                    } else if (lg.timer > 11 || dist > LG_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0 || playerFrozen) {
                         lg.state = 'return';
                         lg.cooldown = 6;
                     }
@@ -3197,10 +3220,10 @@
                 patrolOfficer.alert.material.color.setHex(0xFF3B30);
                 patrolOfficer.alert.rotation.y += dt * 3;
 
-                if (dist < 4.5 && altitude < 8) {
+                if (dist < 4.5 && altitude < 8 && !playerFrozen) {
                     endGame('patrol');
                     return true;
-                } else if (patrolTimer > 11 || dist > PATROL_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0) {
+                } else if (patrolTimer > 11 || dist > PATROL_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0 || playerFrozen) {
                     patrolState = 'drive';
                     patrolTimer = 0;
                     patrolSuspicion = 0;
@@ -3238,7 +3261,7 @@
             const dx = p.x - g.position.x, dz = p.z - g.position.z;
             const dist = Math.max(Math.hypot(dx, dz), 0.001);
             const provoked = carriedItem || chaos > 55;
-            const inSight = provoked && respawnGrace <= 0 && dist < PATROL_NOTICE_RANGE && altitude < 14;
+            const inSight = provoked && respawnGrace <= 0 && !playerFrozen && dist < PATROL_NOTICE_RANGE && altitude < 14;
             if (inSight) {
                 patrolSuspicion = Math.min(PATROL_NOTICE_TIME, patrolSuspicion + dt);
             } else {
@@ -4005,6 +4028,68 @@
             }
         }
 
+        // --- ABILITY: PERCH ---
+        // Lands the bird on the nearest solid prop (umbrella, palm, boulder — see
+        // the collision registry above) and holds it there, invisible to every
+        // hazard's detection logic, for up to PERCH_DURATION seconds — flapping
+        // takes off early. A cooldown move rather than one charged by a specific
+        // action: an escape valve you reach for periodically, not a reward tied
+        // to one play pattern.
+        const PERCH_UNLOCK_SCORE = 75;
+        const PERCH_DURATION = 20;
+        const PERCH_COOLDOWN = 50;
+        let perchUnlocked = false;
+        let perchCooldown = 0;
+        let perchTimer = 0;
+        const perchBtn = document.getElementById('btn-perch');
+        const perchRing = document.querySelector('#btn-perch .ring');
+        const perchReq = document.getElementById('req-perch');
+
+        function activatePerch() {
+            if (perched) { endPerch(); return; }
+            if (!perchUnlocked || perchCooldown > 0) return;
+            if (playerFrozen || !seagull.visible || respawnGrace > 0) return;
+
+            let nearest = null, nearestDist = Infinity;
+            for (let i = 0; i < obstacles.length; i++) {
+                const o = obstacles[i];
+                const d = Math.hypot(seagull.position.x - o.x, seagull.position.z - o.z);
+                if (d < nearestDist) { nearestDist = d; nearest = o; }
+            }
+            if (!nearest) return;
+
+            perched = true;
+            playerFrozen = true;
+            perchTimer = PERCH_DURATION;
+            perchCooldown = PERCH_COOLDOWN;
+            boostTimer = 0;
+            seagull.position.set(nearest.x, nearest.topY + 0.35, nearest.z);
+            seagull.rotation.x = 0;
+            seagull.rotation.z = 0;
+            showBanner('Perched — lying low...', '#1ABC9C', 1.6, 3);
+            bumpStat('perches');
+            unlockAchievement('perch');
+        }
+
+        // Taking flight again after sitting out the rest of the timer, or bailing
+        // early — either way you get a beat of respawn-style grace so a hazard
+        // that happened to be standing right under the perch can't punish the
+        // takeoff itself.
+        function endPerch() {
+            if (!perched) return;
+            perched = false;
+            playerFrozen = false;
+            respawnGrace = 0.8;
+            showBanner('Taking flight again!', '#1ABC9C', 1.2, 2);
+        }
+
+        function updatePerch(dt) {
+            if (perchCooldown > 0) perchCooldown -= dt;
+            if (!perched) return;
+            perchTimer -= dt;
+            if (perchTimer <= 0 || isPointerDown) endPerch();
+        }
+
         function updateAbilityUI() {
             [poopAbility, callAbility].forEach(a => {
                 a.ring.style.setProperty('--p', (a.unlocked ? a.charge : 0) + '%');
@@ -4019,6 +4104,14 @@
             boostRing.style.setProperty('--p', pct + '%');
             boostBtn.classList.toggle('firing', boostTimer > 0);
             boostBtn.classList.toggle('ready', ready && boostTimer <= 0);
+
+            const perchReady = perchCooldown <= 0;
+            const perchPct = perchUnlocked ? (perchReady ? 100 : (1 - perchCooldown / PERCH_COOLDOWN) * 100) : 0;
+            perchRing.style.setProperty('--p', perchPct + '%');
+            perchBtn.classList.toggle('locked', !perchUnlocked);
+            perchBtn.classList.toggle('ready', perchUnlocked && perchReady && !perched);
+            perchBtn.classList.toggle('firing', perched);
+            perchReq.style.display = perchUnlocked ? 'none' : 'block';
         }
 
         function refreshUnlocks() {
@@ -4031,6 +4124,10 @@
                 callAbility.unlocked = true;
                 callAbility.charge = 100;
                 showBanner('UNLOCKED: GULL CALL  (E)', '#7D3C98', 3, 4);
+            }
+            if (!perchUnlocked && score >= PERCH_UNLOCK_SCORE) {
+                perchUnlocked = true;
+                showBanner('UNLOCKED: PERCH  (R)', '#1ABC9C', 3, 4);
             }
         }
 
@@ -4249,6 +4346,7 @@
         poopAbility.btn.addEventListener('click', dropPoop);
         callAbility.btn.addEventListener('click', callGulls);
         boostBtn.addEventListener('click', activateBoost);
+        perchBtn.addEventListener('click', activatePerch);
         window.addEventListener('keydown', e => {
             if (e.repeat || !gameStarted) return;
             const k = e.key.toLowerCase();
@@ -4258,6 +4356,7 @@
                 e.preventDefault();      // stop the page scrolling out from under the game
                 activateBoost();
             }
+            if (k === 'r' || k === '4') activatePerch();
         });
 
         // --- PLAYER SETBACKS & RESPAWN ---
@@ -4342,6 +4441,7 @@
             // were earned, and taking them back would just feel punitive.
             poopAbility.charge = 0;
             callAbility.charge = 0;
+            if (perchCooldown < PERCH_COOLDOWN) perchCooldown = PERCH_COOLDOWN;
             raidTimer = 0;
             raidRing.visible = false;
 
@@ -4577,6 +4677,7 @@
 
             // 1. BIRD MOVEMENT
             updateBoost(dt);
+            updatePerch(dt);
             const boosting = boostTimer > 0;
 
             // Forward movement
@@ -4606,7 +4707,13 @@
             }
 
             // Wings keep animating even while the shark cinematic holds the bird.
-            if (boosting && !playerFrozen) {
+            if (perched) {
+                // Folded and settled, with a slow preening bob — reads as
+                // deliberately hiding, not as the bird being stuck or frozen.
+                const settle = Math.sin(time * 0.0025) * 0.05;
+                leftWing.rotation.z = 0.05 + settle;
+                rightWing.rotation.z = -0.05 - settle;
+            } else if (boosting && !playerFrozen) {
                 // Swept back and beating hard — the pose sells the speed.
                 const beat = Math.sin(time * 0.045) * 0.35;
                 leftWing.rotation.z = 0.55 + beat;
@@ -4643,7 +4750,7 @@
             // reads as bumping something solid rather than a wall physically halting
             // you. Flying above a prop's topY always clears it untouched.
             if (obstacleHitCooldown > 0) obstacleHitCooldown -= dt;
-            for (let i = 0; i < obstacles.length; i++) {
+            for (let i = 0; i < obstacles.length && !playerFrozen; i++) {
                 const o = obstacles[i];
                 if (seagull.position.y > o.topY) continue;
                 const ox = seagull.position.x - o.x, oz = seagull.position.z - o.z;
@@ -4819,7 +4926,7 @@
                 const arguing = !dazed && !gawking && !rubbernecking && h.arguing > 0;
                 // A dazed or distracted beachgoer notices nothing, throws nothing and
                 // cannot bust you — that is the whole point of every distraction.
-                h.alert = !dazed && !gawking && !rubbernecking && !arguing && dist < detectionRadius;
+                h.alert = !dazed && !gawking && !rubbernecking && !arguing && !playerFrozen && dist < detectionRadius;
 
                 if (dazed || gawking || rubbernecking || arguing) {
                     h.splat.visible = dazed;
@@ -5029,7 +5136,7 @@
             gamesPlayed: 0, delivered: 0, stolen: 0, wipeouts: 0, fishStolen: 0,
             effectsStolen: 0, diveBombHits: 0, gullCalls: 0, boosts: 0,
             spectacles: 0, netCaptures: 0, sharkDeaths: 0,
-            badgesStolen: 0, badgesBanked: 0, argumentsStarted: 0, patrolCatches: 0,
+            badgesStolen: 0, badgesBanked: 0, argumentsStarted: 0, patrolCatches: 0, perches: 0,
         }, loadJSON(STATS_KEY, {}));
         function bumpStat(key, amount = 1) {
             stats[key] = (stats[key] || 0) + amount;
@@ -5057,6 +5164,7 @@
             { id: 'badge-collector', icon: '🏅', name: 'Full Confiscation', desc: 'Bank all 10 beach badges in one run' },
             { id: 'chaos-agent',     icon: '🎭', name: 'Chaos Agent',       desc: 'Get an NPC to argue with Beach Patrol' },
             { id: 'put-down',        icon: '🚔', name: 'Put Down',          desc: 'Get caught by Beach Patrol' },
+            { id: 'perch',           icon: '🌴', name: 'Master of Disguise', desc: 'Perch for the first time' },
         ];
         const ACH_KEY = 'beachHeistAchievements';
         const unlockedAchievements = new Set(loadJSON(ACH_KEY, []));
