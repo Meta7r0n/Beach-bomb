@@ -892,7 +892,14 @@
         let health = MAX_HEALTH;
         let gameOver = false;
 
-        let carriedItem = null;
+        // Up to MAX_CARRY items at once — a bigger haul banks for a stacking bonus
+        // every HAUL_MILESTONE items (see attachCarriedItem/the delivery code), but
+        // it's also that much more to lose to a single bust/net/chomp.
+        const carriedItems = [];
+        const MAX_CARRY = 25;
+        const HAUL_MILESTONE = 5;
+        const HAUL_MULT_STEP = 0.25;   // +25% per milestone of 5 carried at once
+        let carryFullCooldown = 0;     // debounces the "beak's full" banner
         const items = [];
         const humans = [];
         const umbrellas = [];
@@ -2258,6 +2265,37 @@
             item.mesh.scale.setScalar(1);
         }
 
+        // Where the Nth carried item sits relative to the bird: up to 5 items per
+        // row, trailing back and slightly down, each row a little smaller — reads
+        // as a growing haul rather than a pile of items stacked on one point.
+        function carryOffset(index) {
+            const row = Math.floor(index / HAUL_MILESTONE);
+            const col = index % HAUL_MILESTONE;
+            return {
+                x: (col - (HAUL_MILESTONE - 1) / 2) * 0.55,
+                y: -0.15 - row * 0.4,
+                z: -2.3 - row * 0.55,
+                scale: Math.max(0.55, 1 - row * 0.12)
+            };
+        }
+
+        // Attaches an already-built item to the bird and slots it into the haul.
+        // Shared by grabAsItem (stealing off a person/fisherman) and the ground-item
+        // pickup, so both paths get the same stacking position and milestone banner.
+        function attachCarriedItem(item) {
+            carriedItems.push(item);
+            seagull.add(item.mesh);
+            const off = carryOffset(carriedItems.length - 1);
+            item.mesh.position.set(off.x, off.y, off.z);
+            item.mesh.rotation.set(0, 0, 0);
+            item.mesh.scale.setScalar(off.scale);
+            if (carriedItems.length % HAUL_MILESTONE === 0) {
+                const mult = 1 + Math.floor(carriedItems.length / HAUL_MILESTONE) * HAUL_MULT_STEP;
+                showBanner(`HAUL BONUS: x${mult.toFixed(2)} ON DELIVERY!`, '#16A085', 1.8, 2);
+                bumpStat('haulMilestones');
+            }
+        }
+
         // Moves a mesh out of whatever it was attached to and into the bird's grip as
         // a live carried item. Used by every "steal it off someone" path.
         function grabAsItem(mesh, type, opts) {
@@ -2271,11 +2309,7 @@
                 home: opts && opts.home
             };
             items.push(item);
-            carriedItem = item;
-            seagull.add(mesh);
-            mesh.position.set(0, -0.15, -2.3);
-            mesh.rotation.set(0, 0, 0);
-            mesh.scale.setScalar(1);
+            attachCarriedItem(item);
             chaos = Math.min(100, chaos + 25);
             chargeAbility(poopAbility, POOP_PER_STEAL);
             return item;
@@ -2287,6 +2321,21 @@
             scene.remove(item.mesh);
             const i = items.indexOf(item);
             if (i >= 0) items.splice(i, 1);
+        }
+
+        // Drops the whole haul at once — scattered with a little jitter around the
+        // given point rather than stacked on a single spot — and empties the array.
+        // Shared by every setback that costs you your loot (bust, net, shark).
+        function scatterCarriedItems(x, z) {
+            carriedItems.forEach(item => {
+                seagull.remove(item.mesh);
+                const jx = x + (Math.random() - 0.5) * 6;
+                const jz = z + (Math.random() - 0.5) * 6;
+                placeItemOnBeach(item, jx, jz);
+                scene.add(item.mesh);
+                item.active = true;
+            });
+            carriedItems.length = 0;
         }
 
         // --- THE WATER: SWIMMERS, BODYBOARDERS AND SURFERS ---
@@ -2971,7 +3020,7 @@
                     // a scene), close, and low enough to actually be catchable. Suspicion
                     // then builds for a beat before anyone commits, so you get a moment
                     // to climb away instead of being pounced on the instant you grab something.
-                    const provoked = carriedItem || chaos > 55;
+                    const provoked = carriedItems.length > 0 || chaos > 55;
                     const inSight = lg.cooldown <= 0 && provoked && respawnGrace <= 0 && !playerFrozen &&
                         dist < LG_NOTICE_RANGE && altitude < 14 && activeChasers < LG_MAX_CHASERS;
 
@@ -3260,7 +3309,7 @@
             // Suspicion of the player, same shape as the lifeguards.
             const dx = p.x - g.position.x, dz = p.z - g.position.z;
             const dist = Math.max(Math.hypot(dx, dz), 0.001);
-            const provoked = carriedItem || chaos > 55;
+            const provoked = carriedItems.length > 0 || chaos > 55;
             const inSight = provoked && respawnGrace <= 0 && !playerFrozen && dist < PATROL_NOTICE_RANGE && altitude < 14;
             if (inSight) {
                 patrolSuspicion = Math.min(PATROL_NOTICE_TIME, patrolSuspicion + dt);
@@ -3443,12 +3492,8 @@
             playerFrozen = true;
             netHold = 1.4;
             netBy = f;
-            if (carriedItem) {
-                seagull.remove(carriedItem.mesh);
-                placeItemOnBeach(carriedItem, f.x, f.z);
-                scene.add(carriedItem.mesh);
-                carriedItem.active = true;
-                carriedItem = null;
+            if (carriedItems.length) {
+                scatterCarriedItems(f.x, f.z);
                 combo = 1;
                 uiCombo.innerText = combo;
             }
@@ -4399,13 +4444,8 @@
         // Knocked about but not killed: you lose the loot and the combo.
         function bustPlayer(atPos, message, damage = 1) {
             if (playerFrozen || respawnGrace > 0) return;
-            if (carriedItem) {
-                seagull.remove(carriedItem.mesh);
-                placeItemOnBeach(carriedItem, atPos.x, atPos.z);
-                scene.add(carriedItem.mesh);
-                carriedItem.active = true;
-                carriedItem = null;
-
+            if (carriedItems.length) {
+                scatterCarriedItems(atPos.x, atPos.z);
                 combo = 1;
                 uiCombo.innerText = combo;
             }
@@ -4419,13 +4459,9 @@
         // Eaten: the round ends and you start again from the nest — unless that
         // last hit was also the one that finally drained your health.
         function chompPlayer() {
-            if (carriedItem) {
-                seagull.remove(carriedItem.mesh);
+            if (carriedItems.length) {
                 const spot = getRandomBeachPos();
-                placeItemOnBeach(carriedItem, spot.x, spot.z);
-                scene.add(carriedItem.mesh);
-                carriedItem.active = true;
-                carriedItem = null;
+                scatterCarriedItems(spot.x, spot.z);
             }
             combo = 1;
             chaos = 0;
@@ -4834,19 +4870,21 @@
             else uiChaosFill.style.backgroundColor = '#ff3333';
 
             // 5. ITEM INTERACTION (STEAL)
-            if (!carriedItem) {
-                safeZonePointer.style.opacity = '0';
+            // Picking up and banking are independent now — you can keep swooping
+            // for more loot right up until the moment you fly over the nest, and
+            // topping out at MAX_CARRY doesn't stop you flying home to drop it off.
+            safeZonePointer.style.opacity = carriedItems.length > 0 ? '1' : '0';
+
+            if (carryFullCooldown > 0) carryFullCooldown -= dt;
+            if (carriedItems.length < MAX_CARRY) {
                 for (let i = 0; i < items.length; i++) {
                     let item = items[i];
                     if (!item.active) continue;
 
                     if (seagull.position.distanceTo(item.mesh.position) < 4.5) {
                         // Swoop Steal!
-                        carriedItem = item;
                         item.active = false;
-                        seagull.add(item.mesh); // Attach to bird
-                        item.mesh.position.set(0, -0.15, -2.3); // Hold in beak area
-                        item.mesh.rotation.set(0, 0, 0);
+                        attachCarriedItem(item);
 
                         // Spike chaos
                         chaos += 25;
@@ -4860,56 +4898,75 @@
                     }
                 }
                 // Then the guarded stuff: worn effects, downed surfers, fish on a line.
-                if (!carriedItem) tryStealPersonalEffects();
-                if (!carriedItem) tryStealFish();
-                if (!carriedItem) tryStealBadge();
-            } else {
-                safeZonePointer.style.opacity = '1';
+                if (carriedItems.length < MAX_CARRY) tryStealPersonalEffects();
+                if (carriedItems.length < MAX_CARRY) tryStealFish();
+                if (carriedItems.length < MAX_CARRY) tryStealBadge();
+            } else if (carryFullCooldown <= 0) {
+                showBanner("Beak's full — bank your haul!", '#B9770E', 1.4, 1);
+                carryFullCooldown = 3;
+            }
 
-                // 6. SAFE ZONE DROP OFF
-                if (seagull.position.distanceTo(rockTarget) < 25) {
-                    // Earn Points
-                    score += carriedItem.points * combo;
-                    combo++;
-                    uiScore.innerText = score;
-                    uiCombo.innerText = combo;
+            // 6. SAFE ZONE DROP OFF — banks the whole haul at once, with a bonus
+            // multiplier for every HAUL_MILESTONE items carried in together.
+            if (carriedItems.length > 0 && seagull.position.distanceTo(rockTarget) < 25) {
+                const haulSize = carriedItems.length;
+                const basePoints = carriedItems.reduce((sum, it) => sum + it.points, 0);
+                const haulMultiplier = 1 + Math.floor(haulSize / HAUL_MILESTONE) * HAUL_MULT_STEP;
+                const haulPoints = Math.round(basePoints * haulMultiplier);
+                const deliveredPoints = haulPoints * combo;
 
-                    // Banking loot is what earns the raid, and a spree is what
-                    // unlocks it in the first place.
-                    bestCombo = Math.max(bestCombo, combo);
-                    chargeAbility(callAbility, CALL_PER_DELIVERY);
-                    refreshUnlocks();
+                score += deliveredPoints;
+                combo++;
+                uiScore.innerText = score;
+                uiCombo.innerText = combo;
 
-                    bumpStat('delivered');
-                    unlockAchievement('first-heist');
-                    if (combo >= 5) unlockAchievement('combo-5');
-                    if (score >= 100) unlockAchievement('score-100');
-                    if (score >= 300) unlockAchievement('score-300');
-                    if (score >= 500) unlockAchievement('score-500');
-                    if (carriedItem.type.name === 'badge') {
-                        bumpStat('badgesBanked');
-                        badgesBankedThisRun++;
-                        if (badgesBankedThisRun >= BADGE_COUNT) unlockAchievement('badge-collector');
-                    }
+                // Banking loot is what earns the raid, and a spree is what
+                // unlocks it in the first place.
+                bestCombo = Math.max(bestCombo, combo);
+                chargeAbility(callAbility, CALL_PER_DELIVERY);
+                refreshUnlocks();
 
-                    // UI Feedback
-                    document.getElementById('score-panel').style.transform = 'scale(1.2)';
-                    setTimeout(() => document.getElementById('score-panel').style.transform = 'scale(1)', 200);
-
-                    // Remove from bird
-                    seagull.remove(carriedItem.mesh);
-
-                    if (carriedItem.oneShot) {
-                        retireItem(carriedItem);       // a banked fish leaves play
-                    } else {
-                        // Respawn item somewhere new (gear returns to its owner)
-                        const pos = getRandomBeachPos();
-                        placeItemOnBeach(carriedItem, pos.x, pos.z);
-                        scene.add(carriedItem.mesh);
-                        carriedItem.active = true;
-                    }
-                    carriedItem = null;
+                bumpStat('delivered');
+                unlockAchievement('first-heist');
+                if (combo >= 5) unlockAchievement('combo-5');
+                if (score >= 100) unlockAchievement('score-100');
+                if (score >= 300) unlockAchievement('score-300');
+                if (score >= 500) unlockAchievement('score-500');
+                if (haulSize >= MAX_CARRY) {
+                    bumpStat('fullHauls');
+                    unlockAchievement('full-haul');
                 }
+
+                let bankedBadges = 0;
+                carriedItems.forEach(item => { if (item.type.name === 'badge') bankedBadges++; });
+                if (bankedBadges > 0) {
+                    bumpStat('badgesBanked', bankedBadges);
+                    badgesBankedThisRun += bankedBadges;
+                    if (badgesBankedThisRun >= BADGE_COUNT) unlockAchievement('badge-collector');
+                }
+
+                if (haulSize > 1) {
+                    showBanner(`Delivered ${haulSize} items! +${deliveredPoints}`, '#1FA968', 1.6, 2);
+                }
+
+                // UI Feedback
+                document.getElementById('score-panel').style.transform = 'scale(1.2)';
+                setTimeout(() => document.getElementById('score-panel').style.transform = 'scale(1)', 200);
+
+                // Retire one-shot spoils (fish) and respawn everything else
+                // somewhere new (gear returns to its owner), then empty the haul.
+                carriedItems.forEach(item => {
+                    seagull.remove(item.mesh);
+                    if (item.oneShot) {
+                        retireItem(item);
+                    } else {
+                        const pos = getRandomBeachPos();
+                        placeItemOnBeach(item, pos.x, pos.z);
+                        scene.add(item.mesh);
+                        item.active = true;
+                    }
+                });
+                carriedItems.length = 0;
             }
 
             // 7. HUMAN AI & COLLISION
@@ -4951,7 +5008,7 @@
 
                     if (dist < 4.5) {
                         // BUSTED! Collided with human
-                        if (carriedItem) bustPlayer(h.mesh.position);
+                        if (carriedItems.length) bustPlayer(h.mesh.position);
                         h.mesh.position.y = h.baseY; // Reset jump
                     }
                     else if (h.alert) {
@@ -5137,6 +5194,7 @@
             effectsStolen: 0, diveBombHits: 0, gullCalls: 0, boosts: 0,
             spectacles: 0, netCaptures: 0, sharkDeaths: 0,
             badgesStolen: 0, badgesBanked: 0, argumentsStarted: 0, patrolCatches: 0, perches: 0,
+            haulMilestones: 0, fullHauls: 0,
         }, loadJSON(STATS_KEY, {}));
         function bumpStat(key, amount = 1) {
             stats[key] = (stats[key] || 0) + amount;
@@ -5165,6 +5223,7 @@
             { id: 'chaos-agent',     icon: '🎭', name: 'Chaos Agent',       desc: 'Get an NPC to argue with Beach Patrol' },
             { id: 'put-down',        icon: '🚔', name: 'Put Down',          desc: 'Get caught by Beach Patrol' },
             { id: 'perch',           icon: '🌴', name: 'Master of Disguise', desc: 'Perch for the first time' },
+            { id: 'full-haul',       icon: '🎒', name: 'Overstuffed',        desc: 'Bank a full 25-item haul in one trip' },
         ];
         const ACH_KEY = 'beachHeistAchievements';
         const unlockedAchievements = new Set(loadJSON(ACH_KEY, []));
