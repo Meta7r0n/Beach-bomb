@@ -900,6 +900,18 @@
         const HAUL_MILESTONE = 5;
         const HAUL_MULT_STEP = 0.25;   // +25% per milestone of 5 carried at once
         let carryFullCooldown = 0;     // debounces the "beak's full" banner
+
+        // Weight (see each itemType's `weight`) drags on the bird in two separate
+        // tiers — speed first, then turning at a heavier load — plus gates the dash:
+        // blocked outright at MAX_CARRY, and risky (a crash drops the whole haul)
+        // anywhere above BOOST_RISK_COUNT items.
+        const WEIGHT_SPEED_STEP = 10;    // every 10 total weight, another speed cut
+        const WEIGHT_SPEED_PENALTY = 0.06;
+        const WEIGHT_SPEED_FLOOR = 0.5;   // never slower than half cruise speed
+        const WEIGHT_TURN_STEP = 20;     // turning only suffers once you're properly loaded
+        const WEIGHT_TURN_PENALTY = 0.08;
+        const WEIGHT_TURN_FLOOR = 0.45;
+        const BOOST_RISK_COUNT = 15;      // 15+ items: dashing is a gamble
         const items = [];
         const humans = [];
         const umbrellas = [];
@@ -2153,25 +2165,27 @@
             return g;
         }
 
+        // weight feeds the carry-weight system (see carriedWeight() / the speed and
+        // turn-rate penalties in animate()) — heavier loot drags on the bird sooner.
         const itemTypes = [
-            { name: 'fries',    build: buildFries,    pts: 10, y: 0.5 },
-            { name: 'burger',   build: buildBurger,   pts: 10, y: 0.45 },
-            { name: 'icecream', build: buildIceCream, pts: 10, y: 0.6 },
-            { name: 'hotdog',   build: buildHotdog,   pts: 10, y: 0.35 },
-            { name: 'pizza',    build: buildPizza,    pts: 10, y: 0.2 },
-            { name: 'donut',    build: buildDonut,    pts: 10, y: 0.3 },
-            { name: 'taco',     build: buildTaco,     pts: 10, y: 0.55 },
-            { name: 'soda',     build: buildSoda,     pts: 5,  y: 0.55 },
+            { name: 'fries',    build: buildFries,    pts: 10, y: 0.5,  weight: 1 },
+            { name: 'burger',   build: buildBurger,   pts: 10, y: 0.45, weight: 1 },
+            { name: 'icecream', build: buildIceCream, pts: 10, y: 0.6,  weight: 1 },
+            { name: 'hotdog',   build: buildHotdog,   pts: 10, y: 0.35, weight: 1 },
+            { name: 'pizza',    build: buildPizza,    pts: 10, y: 0.2,  weight: 1 },
+            { name: 'donut',    build: buildDonut,    pts: 10, y: 0.3,  weight: 1 },
+            { name: 'taco',     build: buildTaco,     pts: 10, y: 0.55, weight: 1 },
+            { name: 'soda',     build: buildSoda,     pts: 5,  y: 0.55, weight: 1 },
             // Personal effects — premium tier, since they are guarded by an owner.
-            { name: 'hat',        build: buildHat,        pts: 15, y: 0.12 },
-            { name: 'towel',      build: buildTowelRoll,  pts: 15, y: 0.3 },
-            { name: 'sunglasses', build: buildSunglasses, pts: 20, y: 0.25 },
+            { name: 'hat',        build: buildHat,        pts: 15, y: 0.12, weight: 1 },
+            { name: 'towel',      build: buildTowelRoll,  pts: 15, y: 0.3,  weight: 2 },
+            { name: 'sunglasses', build: buildSunglasses, pts: 20, y: 0.25, weight: 1 },
             // Fishing spoils — top tier, and deliberately scarce.
-            { name: 'tacklebox',  build: buildTackleBox,  pts: 25, y: 0.3 },
-            { name: 'bait',       build: buildBaitBucket, pts: 15, y: 0.4 },
-            { name: 'fish',       build: buildFish,       pts: 35, y: 0.4 },
+            { name: 'tacklebox',  build: buildTackleBox,  pts: 25, y: 0.3, weight: 3 },
+            { name: 'bait',       build: buildBaitBucket, pts: 15, y: 0.4, weight: 2 },
+            { name: 'fish',       build: buildFish,       pts: 35, y: 0.4, weight: 2 },
             // Beach badge — the rarest, highest-value theft in the game.
-            { name: 'badge',      build: buildBadge,      pts: 40, y: 0.3 }
+            { name: 'badge',      build: buildBadge,      pts: 40, y: 0.3, weight: 1 }
         ];
         const itemTypeByName = {};
         itemTypes.forEach(t => { itemTypeByName[t.name] = t; });
@@ -2263,6 +2277,12 @@
             item.mesh.position.set(tx, terrainHeight(tx, tz) + item.type.y, tz);
             item.mesh.rotation.set(0, 0, 0);
             item.mesh.scale.setScalar(1);
+        }
+
+        function carriedWeight() {
+            let w = 0;
+            for (let i = 0; i < carriedItems.length; i++) w += carriedItems[i].type.weight || 1;
+            return w;
         }
 
         // Where the Nth carried item sits relative to the bird: up to 5 items per
@@ -4026,6 +4046,10 @@
         function activateBoost() {
             if (boostCooldown > 0 || boostTimer > 0) return;
             if (playerFrozen || !seagull.visible) return;
+            if (carriedItems.length >= MAX_CARRY) {
+                showBanner("Too loaded to dash!", '#B9770E', 1.4, 1);
+                return;
+            }
             boostTimer = BOOST_TIME;
             boostCooldown = BOOST_COOLDOWN;
             bumpStat('boosts');
@@ -4716,13 +4740,22 @@
             updatePerch(dt);
             const boosting = boostTimer > 0;
 
+            // A loaded-down haul drags on the bird in two separate steps: speed
+            // first (every WEIGHT_SPEED_STEP of total weight), turning only once
+            // you're properly loaded (every WEIGHT_TURN_STEP) — so a handful of
+            // snacks barely registers, but a bird stuffed with tackleboxes both
+            // cruises slower and turns like a barge.
+            const loadWeight = carriedWeight();
+            const speedMult = Math.max(WEIGHT_SPEED_FLOOR, 1 - Math.floor(loadWeight / WEIGHT_SPEED_STEP) * WEIGHT_SPEED_PENALTY);
+            const turnMult = Math.max(WEIGHT_TURN_FLOOR, 1 - Math.floor(loadWeight / WEIGHT_TURN_STEP) * WEIGHT_TURN_PENALTY);
+
             // Forward movement
-            const speed = 0.5 * (boosting ? BOOST_MULT : 1);
+            const speed = 0.5 * (boosting ? BOOST_MULT : 1) * speedMult;
             if (!playerFrozen) {
                 seagull.translateZ(-speed);
 
                 // Steering (Y-axis rotation)
-                seagull.rotation.y -= pointer.x * 0.06;
+                seagull.rotation.y -= pointer.x * 0.06 * turnMult;
 
                 // Pitch & Altitude. The pitch angle itself is eased toward its target
                 // rather than snapped — camera.lookAt() below has no damping of its own,
@@ -4739,7 +4772,13 @@
                 }
 
                 // Banking (Z-axis rotation based on turning)
-                seagull.rotation.z = -pointer.x * 0.5;
+                seagull.rotation.z = -pointer.x * 0.5 * turnMult;
+            } else if (perched) {
+                // No travel while perched, but the same drag still spins the bird in
+                // place — since the chase camera's offset is applied through the
+                // bird's own quaternion, that's all it takes to let the player look
+                // around the area (patrol route, nearby hazards) without breaking cover.
+                seagull.rotation.y -= pointer.x * 0.06;
             }
 
             // Wings keep animating even while the shark cinematic holds the bird.
@@ -4800,9 +4839,20 @@
                     seagull.position.x += push;
                 }
                 if (obstacleHitCooldown <= 0 && !playerFrozen && respawnGrace <= 0) {
-                    flashDamage();
-                    showBanner('Thud!', '#7f8c8d', 0.9, 1);
                     obstacleHitCooldown = 0.6;
+                    flashDamage();
+                    // Dashing while heavily loaded is a gamble: clip anything solid
+                    // while boosting with a risky haul and it's not just a bump — the
+                    // whole load spills. A normal-speed bump into scenery, even fully
+                    // loaded, stays a harmless Thud.
+                    if (boosting && carriedItems.length >= BOOST_RISK_COUNT) {
+                        showBanner('CRASHED! Lost the whole haul!', '#c0392b', 1.8, 3);
+                        chaos = Math.min(100, chaos + 20);
+                        boostTimer = 0;
+                        scatterCarriedItems(seagull.position.x, seagull.position.z);
+                    } else {
+                        showBanner('Thud!', '#7f8c8d', 0.9, 1);
+                    }
                 }
             }
 
