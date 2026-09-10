@@ -58,44 +58,36 @@
         }
         /* Wraps below both panels via flex-basis, so it never fights the score/chaos
            panels for room no matter how tall they render on a given device. Sits
-           right under them (small margin) to keep as much clear screen as possible. */
-        #health-bar-wrap {
+           right under them (small margin) to keep as much clear screen as possible.
+           12 shells, one per point of health — depletes left to right. */
+        #shell-row {
             order: 3;
             flex: 0 0 100%;
             margin-top: 4px;
             display: flex;
             justify-content: center;
+            gap: 3px;
         }
-        #health-panel {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            color: #27ae60;
-            padding: 4px 10px;
+        .shell {
+            font-size: 1.15rem;
+            line-height: 1;
+            filter: drop-shadow(0 1px 2px rgba(0,0,0,0.35));
+            transition: opacity 0.3s ease, filter 0.3s ease, transform 0.3s ease;
         }
-        #health-bar-bg {
-            width: min(170px, 46vw);
-            height: 9px;
-            background: #eee;
-            border-radius: 5px;
-            overflow: hidden;
-            border: 2px solid #ccc;
-        }
-        #health-fill {
-            width: 100%;
-            height: 100%;
-            background: #2ecc71;
-            transition: width 0.25s ease, background-color 0.25s ease;
+        .shell.lost {
+            opacity: 0.32;
+            filter: grayscale(1) drop-shadow(0 1px 1px rgba(0,0,0,0.2));
+            transform: scale(0.82);
         }
         /* Short viewports (phones in landscape) hit their panel font clamp's max
            size purely from width, so adding this row can otherwise push game-ui's
            bottom edge down into the warning banner, which sits at a height-relative
            30% from the top. Compact everything back down so the two never collide. */
         @media (max-height: 460px) {
-            #score-panel, #chaos-panel, #health-panel { padding: 3px 8px; font-size: 0.72rem; }
+            #score-panel, #chaos-panel { padding: 3px 8px; font-size: 0.72rem; }
             #combo-panel, #round-panel { margin-top: 1px; }
-            #health-bar-wrap { margin-top: 2px; }
-            #health-bar-bg { height: 6px; }
+            #shell-row { margin-top: 2px; gap: 2px; }
+            .shell { font-size: 0.85rem; }
         }
         #instructions {
             position: absolute;
@@ -807,12 +799,7 @@
             <div style="clear:both;"></div>
             <div id="chaos-bar-bg"><div id="chaos-fill"></div></div>
         </div>
-        <div id="health-bar-wrap">
-            <div class="panel" id="health-panel">
-                HEALTH
-                <div id="health-bar-bg"><div id="health-fill"></div></div>
-            </div>
-        </div>
+        <div id="shell-row"></div>
     </div>
 
     <div id="end-game-menu" class="hidden">
@@ -882,7 +869,10 @@
         let combo = 1;
         let chaos = 0;
         let round = 1;
-        const MAX_HEALTH = 100;
+        // 12 shells, one hit point each — every hazard's damage is a whole number
+        // of shells (see damagePlayer's call sites) rather than an arbitrary
+        // percentage, so "how many hits can I take" always has a clean answer.
+        const MAX_HEALTH = 12;
         let health = MAX_HEALTH;
         let gameOver = false;
 
@@ -2992,7 +2982,7 @@
                     lg.arms.forEach(a => { a.rotation.z = 0.1; });
 
                     if (dist < 4.2 && altitude < 8) {
-                        bustPlayer(g.position, 'The lifeguard grabbed it!', 20);
+                        bustPlayer(g.position, 'The lifeguard grabbed it!', 2);
                         lg.state = 'return';
                         lg.cooldown = 10;
                     } else if (lg.timer > 11 || dist > LG_GIVE_UP_RANGE || altitude > 22 || respawnGrace > 0) {
@@ -3429,7 +3419,7 @@
             showBanner('NETTED! The angler got you', '#1F618D', 2.2, 4);
             bumpStat('netCaptures');
             unlockAchievement('netted');
-            damagePlayer(25, 'net');
+            damagePlayer(3, 'net');
         }
 
         function releaseFromNet() {
@@ -3663,7 +3653,7 @@
                     r.mesh.position.distanceTo(seagull.position) < 2.8;
                 const landed = r.mesh.position.y < terrainHeight(r.mesh.position.x, r.mesh.position.z) - 0.5;
 
-                if (hit) bustPlayer(r.mesh.position, 'Ouch! Rock to the wing!', 15);
+                if (hit) bustPlayer(r.mesh.position, 'Ouch! Rock to the wing!', 2);
                 if (hit || landed || r.life <= 0) {
                     scene.remove(r.mesh);
                     rocks.splice(i, 1);
@@ -4262,10 +4252,19 @@
         }
 
         // --- HEALTH & GAME OVER ---
+        // One shell span per point of MAX_HEALTH, built once so the count never
+        // drifts out of sync with the constant that actually governs damage.
+        const shellRow = document.getElementById('shell-row');
+        for (let i = 0; i < MAX_HEALTH; i++) {
+            const shell = document.createElement('span');
+            shell.className = 'shell';
+            shell.textContent = '🐚';
+            shellRow.appendChild(shell);
+        }
+        const shellEls = [...shellRow.children];
+
         function updateHealthUI() {
-            const pct = Math.max(0, health / MAX_HEALTH * 100);
-            uiHealthFill.style.width = pct + '%';
-            uiHealthFill.style.backgroundColor = pct > 50 ? '#2ecc71' : (pct > 20 ? '#f1c40f' : '#e74c3c');
+            shellEls.forEach((el, i) => el.classList.toggle('lost', i >= health));
         }
 
         // The single funnel every hazard's damage passes through. Returns true if
@@ -4284,7 +4283,7 @@
         }
 
         // Knocked about but not killed: you lose the loot and the combo.
-        function bustPlayer(atPos, message, damage = 8) {
+        function bustPlayer(atPos, message, damage = 1) {
             if (playerFrozen || respawnGrace > 0) return;
             if (carriedItem) {
                 seagull.remove(carriedItem.mesh);
@@ -4335,7 +4334,7 @@
             flashDamage();
             deathSplash.classList.add('show');
 
-            const over = damagePlayer(50, 'shark');
+            const over = damagePlayer(6, 'shark');
             setTimeout(() => {
                 deathSplash.classList.remove('show');
                 if (!over) respawnAtRock();
@@ -4520,7 +4519,6 @@
         const uiCombo = document.getElementById('combo-val');
         const uiRound = document.getElementById('round-val');
         const uiChaosFill = document.getElementById('chaos-fill');
-        const uiHealthFill = document.getElementById('health-fill');
         const dmgOverlay = document.getElementById('damage-overlay');
         const safeZonePointer = document.getElementById('safe-zone-pointer');
         const warnBanner = document.getElementById('warning-banner');
