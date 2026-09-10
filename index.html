@@ -203,9 +203,9 @@
         /* --- ABILITY BUTTONS --- */
         .ability-btn {
             position: absolute;
-            bottom: 96px;
-            width: 74px;
-            height: 74px;
+            right: 18px;
+            width: 62px;
+            height: 62px;
             padding: 0;
             border: none;
             border-radius: 50%;
@@ -214,14 +214,16 @@
             cursor: pointer;
             z-index: 11;
             -webkit-tap-highlight-color: transparent;
-            transition: opacity 0.25s;
+            transition: opacity 0.25s, top 0.25s;
         }
-        /* Abilities cluster on the left (occasional taps); flap stands alone on the
-           right, bigger, since it's the one button a thumb rests on continuously. */
-        #btn-poop  { left: 22px; }
-        #btn-boost { left: 106px; }
-        #btn-call  { left: 190px; }
-        #btn-flap  { right: 22px; width: 92px; height: 92px; }
+        /* A compact 2x2 grid pinned top-right — poop/boost on row one, call/flap on
+           row two — clear of the warning banner and safe-zone pointer above it (both
+           full-width and centered, but transient) and the steer hint below it. The
+           whole bottom of the screen stays free for dragging. */
+        #btn-poop  { top: 260px; right: 90px; }
+        #btn-boost { top: 260px; right: 18px; }
+        #btn-call  { top: 332px; right: 90px; }
+        #btn-flap  { top: 332px; right: 18px; }
         #btn-flap .face { background: rgba(20, 62, 92, 0.85); }
         #btn-flap.holding .face {
             background: rgba(29, 108, 145, 0.95);
@@ -259,11 +261,14 @@
             opacity: 0.7;
             margin-top: 2px;
         }
+        /* Floats to the left of the button rather than above it — the buttons are a
+           vertical stack now, so "above" would land on the button before it. */
         .ability-btn .ab-req {
             position: absolute;
-            top: -20px;
-            left: 50%;
-            transform: translateX(-50%);
+            top: 50%;
+            right: 100%;
+            margin-right: 8px;
+            transform: translateY(-50%);
             white-space: nowrap;
             font-size: 0.62rem;
             font-weight: 900;
@@ -287,24 +292,27 @@
             50%      { transform: scale(1.09); }
         }
         @media (max-width: 520px) {
-            .ability-btn { width: 62px; height: 62px; bottom: 82px; }
-            .ability-btn .ab-icon { font-size: 1.25rem; }
-            #btn-boost { left: 92px; }
-            #btn-call { left: 162px; }
-            #btn-flap { width: 78px; height: 78px; }
-            /* The tip sits low, within the steer band — harmless since it has
-               pointer-events:none and fades after the first flap anyway. */
-            #instructions { bottom: 14px; }
+            /* Same 2x2 grid, just smaller and pulled up a little — there's less
+               vertical gap between the warning banner and the steer hint here. */
+            .ability-btn { width: 46px; height: 46px; }
+            .ability-btn .ab-icon { font-size: 1.05rem; }
+            #btn-poop  { top: 292px; right: 74px; }
+            #btn-boost { top: 292px; right: 18px; }
+            #btn-call  { top: 348px; right: 74px; }
+            #btn-flap  { top: 348px; right: 18px; }
         }
         @media (max-height: 420px) {
-            /* Short/landscape phones: shrink the row and bring it down a little,
-               there isn't much spare height above the steer band to give it. */
-            .ability-btn { width: 50px; height: 50px; bottom: 54px; }
-            .ability-btn .ab-icon { font-size: 1.05rem; }
-            #btn-boost { left: 76px; }
-            #btn-call { left: 130px; }
-            #btn-flap { width: 62px; height: 62px; }
-            #instructions { bottom: 10px; }
+            /* Short/landscape phones: real estate is brutal here — the chaos panel
+               owns the top-right corner down to ~88px, the warning banner sits at
+               30% (~117-143px), and the steer hint starts around 196px. The one
+               gap big enough for a row of small buttons is the ~50px strip between
+               the banner and the hint. */
+            .ability-btn { width: 36px; height: 36px; top: 150px !important; }
+            .ability-btn .ab-icon { font-size: 0.85rem; }
+            #btn-poop  { right: 150px; }
+            #btn-boost { right: 106px; }
+            #btn-call  { right: 62px; }
+            #btn-flap  { right: 18px; }
             .inst-text { padding: 6px 14px; }
         }
 
