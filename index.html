@@ -1419,6 +1419,14 @@
             return { x, z };
         }
 
+        // --- SOLID SCENERY COLLISION ---
+        // Static props the bird can physically crash into — umbrellas, palm trees,
+        // shoreline boulders. Each entry is a vertical cylinder: a horizontal radius
+        // plus a world-space topY, so flying above the prop always clears it. Checked
+        // in animate() after movement, well away from the game/spawn footprint list
+        // above (that one only keeps new props from spawning too close together).
+        const obstacles = [];
+
         // Umbrellas — drooping lathe canopy with vertex-coloured stripes.
         const umbrellaColors = [0xE74C3C, 0x3498DB, 0x2ECC71, 0x9B59B6, 0xF39C12];
         const poleMat = new THREE.MeshLambertMaterial({ color: 0xECF0F1 });
@@ -1459,10 +1467,12 @@
             group.add(finial);
 
             const pos = claimBeachSpot(7);
-            group.position.set(pos.x, terrainHeight(pos.x, pos.z), pos.z);
+            const baseY = terrainHeight(pos.x, pos.z);
+            group.position.set(pos.x, baseY, pos.z);
             group.rotation.y = Math.random() * Math.PI;
             scene.add(group);
             umbrellas.push(group);
+            obstacles.push({ x: pos.x, z: pos.z, radius: 1.8, topY: baseY + 6.8 });
         }
 
         // Beach towels — flat striped planes hugging the sand.
@@ -1546,19 +1556,24 @@
         for (let i = 0; i < 20; i++) {
             const palm = makePalm();
             const { x, z } = claimBeachSpot(7, { x: 290, z0: -100, zLen: 90 });
-            palm.position.set(x, terrainHeight(x, z), z);
+            const baseY = terrainHeight(x, z);
+            palm.position.set(x, baseY, z);
             palm.rotation.y = Math.random() * Math.PI * 2;
             scene.add(palm);
+            obstacles.push({ x, z, radius: 1.4, topY: baseY + 13 });
         }
 
         // Scattered shoreline boulders
         for (let i = 0; i < 34; i++) {
             const r = 0.8 + Math.random() * 2.4;
-            const b = makeRock(r, 0, 0.7 + Math.random() * 0.4);
+            const squash = 0.7 + Math.random() * 0.4;
+            const b = makeRock(r, 0, squash);
             const { x, z } = claimBeachSpot(3.5, { x: 440, z0: 60, zLen: 260 });
-            b.position.set(x, terrainHeight(x, z) + r * 0.25, z);
+            const centerY = terrainHeight(x, z) + r * 0.25;
+            b.position.set(x, centerY, z);
             b.rotation.y = Math.random() * Math.PI;
             scene.add(b);
+            obstacles.push({ x, z, radius: r, topY: centerY + r * squash });
         }
 
         // --- HUMANS ---
@@ -4355,6 +4370,11 @@
             camera.position.set(rockTarget.x, rockTarget.y + 24, rockTarget.z - 22);
         }
 
+        // Debounces the "Thud!" feedback so leaning into an obstacle for several
+        // frames in a row (or several overlapping ones at once) reads as one bump,
+        // not a stutter of flashes and banners every single frame.
+        let obstacleHitCooldown = 0;
+
         // --- WARNING BANNER ---
         let bannerUntil = 0;
         let bannerPriority = 0;
@@ -4616,6 +4636,32 @@
             if (seagull.position.x < -limitX) seagull.position.x = -limitX;
             if (seagull.position.z > limitZ) seagull.position.z = limitZ;
             if (seagull.position.z < -limitZ) seagull.position.z = -limitZ;
+
+            // Solid scenery: push the bird back out of any umbrella/palm/boulder it
+            // has flown into. A soft positional correction rather than a hard stop —
+            // same spirit as the ground/sky/world-edge clamps just above — so it
+            // reads as bumping something solid rather than a wall physically halting
+            // you. Flying above a prop's topY always clears it untouched.
+            if (obstacleHitCooldown > 0) obstacleHitCooldown -= dt;
+            for (let i = 0; i < obstacles.length; i++) {
+                const o = obstacles[i];
+                if (seagull.position.y > o.topY) continue;
+                const ox = seagull.position.x - o.x, oz = seagull.position.z - o.z;
+                const odist = Math.hypot(ox, oz);
+                if (odist >= o.radius) continue;
+                const push = (o.radius - odist) + 0.2;
+                if (odist > 0.0001) {
+                    seagull.position.x += (ox / odist) * push;
+                    seagull.position.z += (oz / odist) * push;
+                } else {
+                    seagull.position.x += push;
+                }
+                if (obstacleHitCooldown <= 0 && !playerFrozen && respawnGrace <= 0) {
+                    flashDamage();
+                    showBanner('Thud!', '#7f8c8d', 0.9, 1);
+                    obstacleHitCooldown = 0.6;
+                }
+            }
 
             // 2. CAMERA FOLLOW
             // Camera eases back and the lens widens during a dash.
