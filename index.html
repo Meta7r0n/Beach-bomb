@@ -30,22 +30,22 @@
         }
         .panel {
             background: rgba(255, 255, 255, 0.9);
-            padding: 8px 12px;
-            border-radius: 12px;
+            padding: 5px 10px;
+            border-radius: 10px;
             font-weight: 900;
-            font-size: clamp(0.82rem, 3.6vw, 1.2rem);
+            font-size: clamp(0.68rem, 3vw, 0.98rem);
             box-shadow: 0 6px 12px rgba(0,0,0,0.15);
             border: 2px solid #fff;
         }
         #score-panel { color: #FF8C00; }
-        #combo-panel { color: #32CD32; font-size: 0.86em; margin-top: 5px; }
+        #combo-panel { color: #32CD32; font-size: 0.86em; margin-top: 3px; }
         #chaos-panel { color: #ff3333; text-align: right; }
         #chaos-bar-bg {
-            width: min(150px, 32vw);
-            height: 12px;
+            width: min(110px, 26vw);
+            height: 9px;
             background: #eee;
-            border-radius: 6px;
-            margin-top: 8px;
+            border-radius: 5px;
+            margin-top: 5px;
             overflow: hidden;
             border: 2px solid #ccc;
             float: right;
@@ -57,26 +57,27 @@
             transition: width 0.2s, background-color 0.2s;
         }
         /* Wraps below both panels via flex-basis, so it never fights the score/chaos
-           panels for room no matter how tall they render on a given device. */
+           panels for room no matter how tall they render on a given device. Sits
+           right under them (small margin) to keep as much clear screen as possible. */
         #health-bar-wrap {
             order: 3;
             flex: 0 0 100%;
-            margin-top: 10px;
+            margin-top: 4px;
             display: flex;
             justify-content: center;
         }
         #health-panel {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
             color: #27ae60;
-            padding: 6px 14px;
+            padding: 4px 10px;
         }
         #health-bar-bg {
-            width: min(240px, 58vw);
-            height: 12px;
+            width: min(170px, 46vw);
+            height: 9px;
             background: #eee;
-            border-radius: 6px;
+            border-radius: 5px;
             overflow: hidden;
             border: 2px solid #ccc;
         }
@@ -91,7 +92,7 @@
            bottom edge down into the warning banner, which sits at a height-relative
            30% from the top. Compact everything back down so the two never collide. */
         @media (max-height: 460px) {
-            #score-panel, #chaos-panel, #health-panel { padding: 3px 9px; font-size: 0.85rem; }
+            #score-panel, #chaos-panel, #health-panel { padding: 3px 8px; font-size: 0.72rem; }
             #combo-panel, #round-panel { margin-top: 1px; }
             #health-bar-wrap { margin-top: 2px; }
             #health-bar-bg { height: 6px; }
@@ -202,9 +203,9 @@
         /* --- ABILITY BUTTONS --- */
         .ability-btn {
             position: absolute;
-            bottom: 22px;
-            width: 74px;
-            height: 74px;
+            right: 18px;
+            width: 62px;
+            height: 62px;
             padding: 0;
             border: none;
             border-radius: 50%;
@@ -213,11 +214,23 @@
             cursor: pointer;
             z-index: 11;
             -webkit-tap-highlight-color: transparent;
-            transition: opacity 0.25s;
+            transition: opacity 0.25s, top 0.25s;
         }
-        #btn-poop  { left: 22px; }
-        #btn-boost { left: 106px; }
-        #btn-call  { right: 22px; }
+        /* A compact 2x2 grid pinned top-right — poop/boost on row one, call/flap on
+           row two — clear of the warning banner and safe-zone pointer above it (both
+           full-width and centered, but transient) and the steer hint below it. The
+           whole bottom of the screen stays free for dragging. */
+        #btn-poop  { top: 260px; right: 90px; }
+        #btn-boost { top: 260px; right: 18px; }
+        #btn-call  { top: 332px; right: 90px; }
+        #btn-flap  { top: 332px; right: 18px; }
+        #btn-flap .face { background: rgba(20, 62, 92, 0.85); }
+        #btn-flap.holding .face {
+            background: rgba(29, 108, 145, 0.95);
+            border-color: #6FE9FF;
+            box-shadow: 0 0 18px rgba(90, 224, 255, 0.7);
+        }
+        #btn-flap.holding { transform: scale(0.94); }
         /* The ring is the charge meter: a conic sweep driven by --p */
         .ability-btn .ring {
             position: absolute;
@@ -248,11 +261,14 @@
             opacity: 0.7;
             margin-top: 2px;
         }
+        /* Floats to the left of the button rather than above it — the buttons are a
+           vertical stack now, so "above" would land on the button before it. */
         .ability-btn .ab-req {
             position: absolute;
-            top: -20px;
-            left: 50%;
-            transform: translateX(-50%);
+            top: 50%;
+            right: 100%;
+            margin-right: 8px;
+            transform: translateY(-50%);
             white-space: nowrap;
             font-size: 0.62rem;
             font-weight: 900;
@@ -276,21 +292,27 @@
             50%      { transform: scale(1.09); }
         }
         @media (max-width: 520px) {
-            .ability-btn { width: 62px; height: 62px; bottom: 16px; }
-            .ability-btn .ab-icon { font-size: 1.25rem; }
-            #btn-boost { left: 92px; }
-            /* The tip and the ability row are both anchored to the bottom edge and
-               would otherwise collide on a narrow, tall screen — stack the tip well
-               above the buttons instead of sharing their strip. */
-            #instructions { bottom: 96px; }
+            /* Same 2x2 grid, just smaller and pulled up a little — there's less
+               vertical gap between the warning banner and the steer hint here. */
+            .ability-btn { width: 46px; height: 46px; }
+            .ability-btn .ab-icon { font-size: 1.05rem; }
+            #btn-poop  { top: 292px; right: 74px; }
+            #btn-boost { top: 292px; right: 18px; }
+            #btn-call  { top: 348px; right: 74px; }
+            #btn-flap  { top: 348px; right: 18px; }
         }
         @media (max-height: 420px) {
-            /* Short/landscape phones: there isn't 96px of extra height to spare
-               above the buttons, so shrink the row itself instead of relocating the tip. */
-            #instructions { bottom: 14px; }
-            .ability-btn { width: 50px; height: 50px; bottom: 10px; }
-            .ability-btn .ab-icon { font-size: 1.05rem; }
-            #btn-boost { left: 76px; }
+            /* Short/landscape phones: real estate is brutal here — the chaos panel
+               owns the top-right corner down to ~88px, the warning banner sits at
+               30% (~117-143px), and the steer hint starts around 196px. The one
+               gap big enough for a row of small buttons is the ~50px strip between
+               the banner and the hint. */
+            .ability-btn { width: 36px; height: 36px; top: 150px !important; }
+            .ability-btn .ab-icon { font-size: 0.85rem; }
+            #btn-poop  { right: 150px; }
+            #btn-boost { right: 106px; }
+            #btn-call  { right: 62px; }
+            #btn-flap  { right: 18px; }
             .inst-text { padding: 6px 14px; }
         }
 
@@ -303,14 +325,16 @@
             visibility: hidden;
         }
 
-        /* --- TOUCH ZONE HINTS --- */
-        /* Left half of the screen steers, right half flaps. These two hints show only
-           once a touch session is detected (desktop never sees them), and each fades
-           for good the moment its own zone is actually used. */
+        /* --- TOUCH ZONE HINT --- */
+        /* The bottom band of the screen steers (drag anywhere in it); flap is now
+           its own dedicated hold button, self-labelled, so it needs no floating
+           hint of its own. This one shows only on a touch session (desktop never
+           sees it) and fades for good the moment the player actually drags. */
         .touch-hint {
             position: absolute;
-            top: 52%;
-            transform: translateY(-50%);
+            top: 66%;
+            left: 50%;
+            transform: translate(-50%, -50%);
             display: none;
             flex-direction: column;
             align-items: center;
@@ -327,8 +351,6 @@
         }
         body.touch-input:not(.pregame) .touch-hint { display: flex; }
         .touch-hint.faded { opacity: 0; }
-        #steer-hint { left: 8%; }
-        #flap-hint { right: 8%; }
         .touch-hint-icon {
             width: 54px;
             height: 54px;
@@ -352,11 +374,11 @@
             border-radius: 10px;
         }
         @keyframes touch-hint-pulse {
-            0%, 100% { transform: translateY(-50%) scale(1); }
-            50%      { transform: translateY(-50%) scale(1.08); }
+            0%, 100% { transform: translate(-50%, -50%) scale(1); }
+            50%      { transform: translate(-50%, -50%) scale(1.08); }
         }
         @media (max-height: 420px) {
-            .touch-hint { top: 46%; }
+            .touch-hint { top: 60%; }
             .touch-hint-icon { width: 42px; height: 42px; font-size: 1.25rem; }
         }
 
@@ -820,10 +842,6 @@
         <div class="touch-hint-icon">↔️</div>
         <div class="touch-hint-label">DRAG TO STEER</div>
     </div>
-    <div class="touch-hint" id="flap-hint">
-        <div class="touch-hint-icon">🪽</div>
-        <div class="touch-hint-label">HOLD TO FLAP</div>
-    </div>
 
     <button class="ability-btn locked" id="btn-poop">
         <div class="ring"></div>
@@ -840,6 +858,10 @@
         <div class="ring"></div>
         <div class="face"><span class="ab-icon">📣</span><span class="ab-key">E</span></div>
         <div class="ab-req" id="req-call">COMBO x4</div>
+    </button>
+
+    <button class="ability-btn" id="btn-flap">
+        <div class="face"><span class="ab-icon">🪽</span><span class="ab-key">HOLD</span></div>
     </button>
 
     <div id="damage-overlay"></div>
@@ -884,18 +906,17 @@
         let isPointerDown = false;
         let pointer = { x: 0, y: 0 };
 
-        // Touch gets its own dedicated split (left half steers, right half flaps),
-        // tracked per finger by identifier — see the INPUT HANDLING section below for
-        // why a single shared touch point can't drive both at once. Mouse/pen keep
-        // the original hover-steers / click-flaps behavior untouched throughout.
+        // Touch steering lives in a dedicated bottom band of the screen, tracked by
+        // finger identifier; flap is its own hold button (see #btn-flap below) rather
+        // than a screen zone, so the two can never fight over the same touch point.
+        // Mouse/pen keep the original hover-steers / click-and-hold-flaps behavior.
         let hasTouchInput = false;   // true forever once any touch is seen this session
         // Detected once at load, not reactively — a capability check, unlike
-        // hasTouchInput above. Used only to decide whether the zone hints are worth
+        // hasTouchInput above. Used only to decide whether the steer hint is worth
         // showing at all; the recentering behavior stays gated on real touch use.
         const touchCapable = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
         let touchSteerId = null;     // identifier of the finger currently steering, or null
         let touchSteerActive = false;
-        const touchFlapIds = new Set();   // any finger currently held in the flap zone
 
         // --- ART DIRECTION PALETTE (soft N64 low-poly) ---
         const PAL = {
@@ -4392,9 +4413,7 @@
         // appear at the exact instant they'd need to be dismissed. Each fades out the
         // moment its own control has actually been used, same as the instructions tip.
         const steerHintEl = document.getElementById('steer-hint');
-        const flapHintEl = document.getElementById('flap-hint');
         function dismissSteerHint() { steerHintEl.classList.add('faded'); }
-        function dismissFlapHint() { flapHintEl.classList.add('faded'); }
 
         // --- Mouse / pen (Pointer Events, touch explicitly excluded) ---
         window.addEventListener('pointerdown', (e) => {
@@ -4413,8 +4432,10 @@
             updatePointer(e);
         });
 
-        // --- Touch: split into a steer zone (left half) and a flap zone (right half) ---
-        const STEER_ZONE_FRACTION = 0.5;
+        // --- Touch: a dedicated bottom band steers; flap is its own hold button ---
+        // (see #btn-flap below), never a screen zone — so a thumb resting on it can
+        // never be mistaken for a steering drag, and vice versa.
+        const STEER_ZONE_TOP_FRACTION = 0.6;
 
         function classifyTouch(touch) {
             // Hit-test each finger individually rather than trusting the event's own
@@ -4423,7 +4444,7 @@
             // of them, so per-touch elementFromPoint is what actually classifies each.
             const el = document.elementFromPoint(touch.clientX, touch.clientY);
             if (el && el.closest && el.closest('.ability-btn')) return 'ui';
-            return touch.clientX < window.innerWidth * STEER_ZONE_FRACTION ? 'steer' : 'flap';
+            return touch.clientY > window.innerHeight * STEER_ZONE_TOP_FRACTION ? 'steer' : 'dead';
         }
 
         window.addEventListener('touchstart', (e) => {
@@ -4434,17 +4455,11 @@
                 if (zone === 'ui') continue;
                 e.preventDefault();   // blocks pull-to-refresh / double-tap zoom during flight
                 fadeInstructions();
-                if (zone === 'steer') {
-                    if (touchSteerId === null) {
-                        touchSteerId = touch.identifier;
-                        touchSteerActive = true;
-                        updatePointerFromXY(touch.clientX, touch.clientY);
-                        dismissSteerHint();
-                    }
-                } else {
-                    touchFlapIds.add(touch.identifier);
-                    isPointerDown = true;
-                    dismissFlapHint();
+                if (zone === 'steer' && touchSteerId === null) {
+                    touchSteerId = touch.identifier;
+                    touchSteerActive = true;
+                    updatePointerFromXY(touch.clientX, touch.clientY);
+                    dismissSteerHint();
                 }
             }
         }, {passive: false});
@@ -4467,12 +4482,30 @@
                     touchSteerId = null;
                     touchSteerActive = false;   // eases back to straight flight, see animate()
                 }
-                touchFlapIds.delete(touch.identifier);
             }
-            if (touchFlapIds.size === 0) isPointerDown = false;
         }
         window.addEventListener('touchend', endTouch);
         window.addEventListener('touchcancel', endTouch);
+
+        // --- Flap button: a real hold target, works identically for touch/mouse/pen
+        // via Pointer Events attached directly to the element. The window-level touch
+        // handling above always classifies touches landing on it as 'ui' and ignores
+        // them, and the window-level mouse pointerdown above explicitly skips any
+        // .ability-btn target, so this is the one and only place flap gets toggled. ---
+        const btnFlap = document.getElementById('btn-flap');
+        function setFlapHeld(held) {
+            return (e) => {
+                e.preventDefault();
+                if (!gameStarted) return;
+                isPointerDown = held;
+                btnFlap.classList.toggle('holding', held);
+                if (held) fadeInstructions();
+            };
+        }
+        btnFlap.addEventListener('pointerdown', setFlapHeld(true));
+        btnFlap.addEventListener('pointerup', setFlapHeld(false));
+        btnFlap.addEventListener('pointerleave', setFlapHeld(false));
+        btnFlap.addEventListener('pointercancel', setFlapHeld(false));
 
         // Resize handler
         window.addEventListener('resize', () => {
@@ -4536,13 +4569,18 @@
                 // Steering (Y-axis rotation)
                 seagull.rotation.y -= pointer.x * 0.06;
 
-                // Pitch & Altitude
+                // Pitch & Altitude. The pitch angle itself is eased toward its target
+                // rather than snapped — camera.lookAt() below has no damping of its own,
+                // so an instant flip of rotation.x (as happened here before) swung the
+                // look-ahead point hard enough to read as a camera jump on every single
+                // flap press/release. Altitude change stays instant; only the visual
+                // pitch (and, downstream, the camera) is smoothed.
+                const targetPitch = isPointerDown ? -0.3 : 0.15;
+                seagull.rotation.x += (targetPitch - seagull.rotation.x) * Math.min(1, dt * 8);
                 if (isPointerDown) {
                     seagull.position.y += 0.3;
-                    seagull.rotation.x = -0.3; // Pitch up
                 } else {
                     seagull.position.y -= 0.15; // Gravity/Glide
-                    seagull.rotation.x = 0.15; // Pitch down
                 }
 
                 // Banking (Z-axis rotation based on turning)
