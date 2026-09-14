@@ -1417,6 +1417,10 @@
         // reserved before any scenery gets placed around them.
         const TOWER_SPOTS = [{ x: -95, z: -35 }, { x: 10, z: -70 }, { x: 105, z: -22 }];
 
+        // Where the food truck can pull up and park — picked to sit clear of the
+        // towers/fishing end but still well inside the crowd.
+        const TRUCK_PARK_SPOTS = [{ x: -60, z: -55 }, { x: 40, z: -40 }, { x: -20, z: -95 }];
+
         // Default spawn area for beach clutter.
         const BEACH_BOUNDS = { x: 240, z0: -10, zLen: 108 };
 
@@ -1736,6 +1740,9 @@
                 throwAnim: 0,
                 stun: 0,
                 arguing: 0,
+                fighting: 0,
+                queue: 'home',      // home | toTruck | waiting | returning — see updateFoodTruck
+                queueSlot: -1,
                 wobble: Math.random() * Math.PI * 2
             });
         }
@@ -2185,7 +2192,10 @@
             { name: 'bait',       build: buildBaitBucket, pts: 15, y: 0.4, weight: 2 },
             { name: 'fish',       build: buildFish,       pts: 35, y: 0.4, weight: 2 },
             // Beach badge — the rarest, highest-value theft in the game.
-            { name: 'badge',      build: buildBadge,      pts: 40, y: 0.3, weight: 1 }
+            { name: 'badge',      build: buildBadge,      pts: 40, y: 0.3, weight: 1 },
+            // Fresh off the truck — reuses the ice cream model (it IS an ice cream),
+            // just worth more since it's guarded by a whole line of people.
+            { name: 'freshicecream', build: buildIceCream, pts: 30, y: 0.6, weight: 1 }
         ];
         const itemTypeByName = {};
         itemTypes.forEach(t => { itemTypeByName[t.name] = t; });
@@ -3634,7 +3644,8 @@
             for (let i = 0; i < humans.length; i++) {
                 const h = humans[i];
                 if (!h.loot) continue;
-                if (!(h.stun > 0 || inRaid(h.mesh.position) || h.arguing > 0)) continue;
+                const queueing = h.queue === 'waiting';
+                if (!(h.stun > 0 || inRaid(h.mesh.position) || h.arguing > 0 || h.fighting > 0 || queueing)) continue;
                 if (p.distanceTo(h.mesh.position) > 5.5) continue;
                 const loot = h.loot;
                 h.loot = null;
@@ -3642,6 +3653,9 @@
                 showBanner('Lifted their ' + loot.type.name + '!', '#B9770E', 1.5, 2);
                 bumpStat('effectsStolen');
                 unlockAchievement('effect');
+                // Stealing off someone still in the food-truck line risks starting
+                // a fight — the whole beach doesn't just tolerate a thief in line.
+                if (queueing && Math.random() < FIGHT_CHANCE) triggerFight(h);
                 return true;
             }
             // A surfer you have just dumped is fair game while they're in the soup.
@@ -3685,6 +3699,352 @@
                 return true;
             }
             return false;
+        }
+
+        // --- VENDOR: FOOD TRUCK ---
+        // Appears every so often, drives in, parks, and serves for a while before
+        // driving off again. While it's parked a line forms — nearby beachgoers walk
+        // over and queue up, distracted (and stealable-from) the whole time they're
+        // waiting or eating. The truck itself periodically "serves" a fresh item at
+        // the counter, exactly like a fisherman's bite — visible and stealable for a
+        // short window before it's handed off. Stealing a hat/sunglasses off someone
+        // IN LINE risks starting a fight, which raises chaos, spreads the distraction
+        // further, buys the truck extra time on the beach, and can pull a lifeguard
+        // or Beach Patrol off their usual route to go break it up.
+        const TRUCK_SPAWN_MIN = 40, TRUCK_SPAWN_VAR = 30;    // cooldown between appearances
+        const TRUCK_DRIVE_SPEED = 9;
+        const TRUCK_SERVE_TIME = 32;                          // base time parked & serving
+        const TRUCK_FOOD_MIN = 6, TRUCK_FOOD_VAR = 5;         // seconds between servings
+        const TRUCK_FOOD_LIFE = 9;                            // how long a served item sits out
+        const TRUCK_FOOD_THEFT_PENALTY = 6;
+        const TRUCK_QUEUE_MAX = 6;
+        const TRUCK_QUEUE_PULL_RADIUS = 45;
+        const TRUCK_QUEUE_PULL_INTERVAL = 2.2;                // how often another NPC can join
+        const TRUCK_WAIT_MIN = 6, TRUCK_WAIT_VAR = 6;         // how long a served customer lingers
+        const FIGHT_CHANCE = 0.35;
+        const FIGHT_TIME = 22;
+        const FIGHT_RADIUS = 12;
+        const FIGHT_MAX_NEARBY = 3;
+        const FIGHT_TRUCK_EXTENSION = 12;                     // added to the truck's serve timer
+        const FIGHT_LIFEGUARD_RADIUS = 60;
+        const FIGHT_PATROL_RADIUS = 70;
+
+        function buildFoodTruck() {
+            const g = new THREE.Group();
+            const bodyMat = new THREE.MeshLambertMaterial({ color: 0xF4EFE3 });
+            const stripeMat = new THREE.MeshLambertMaterial({ color: 0xE8577A });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 6.4), bodyMat);
+            body.position.y = 1.9;
+            body.castShadow = true;
+            g.add(body);
+
+            const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.24, 0.5, 6.44), stripeMat);
+            stripe.position.y = 1.5;
+            g.add(stripe);
+
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.7, 1.6),
+                new THREE.MeshLambertMaterial({ color: 0xD8453A }));
+            cab.position.set(0, 1.55, 3.9);
+            cab.castShadow = true;
+            g.add(cab);
+
+            const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.0, 0.1),
+                new THREE.MeshLambertMaterial({ color: 0xAEE3F2 }));
+            windshield.position.set(0, 1.85, 4.65);
+            g.add(windshield);
+
+            // Serving window + counter + awning on the -z side of the truck.
+            const window_ = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.3, 0.1),
+                new THREE.MeshLambertMaterial({ color: 0x2C3E50 }));
+            window_.position.set(0, 2.1, -3.25);
+            g.add(window_);
+
+            const counter = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.15, 0.8),
+                new THREE.MeshLambertMaterial({ color: 0xBCA37F }));
+            counter.position.set(0, 1.35, -3.8);
+            g.add(counter);
+
+            const awning = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 1.6), stripeMat);
+            awning.position.set(0, 2.9, -4.0);
+            awning.rotation.x = -0.28;
+            awning.castShadow = true;
+            g.add(awning);
+
+            // Cone-and-scoop roof sign — reads as "ice cream truck" from a distance.
+            const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 5),
+                new THREE.MeshLambertMaterial({ color: 0x7F8C8D }));
+            signPole.position.set(0, 3.55, 0);
+            g.add(signPole);
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.9, 8),
+                new THREE.MeshLambertMaterial({ color: 0xE8B94A }));
+            cone.position.set(0, 4.25, 0);
+            g.add(cone);
+            const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6),
+                new THREE.MeshLambertMaterial({ color: 0xF7CFE0 }));
+            scoop.position.set(0, 4.75, 0);
+            g.add(scoop);
+
+            const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.4, 10);
+            const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1B1B1B });
+            [[-1.55, 0.55, 2.2], [1.55, 0.55, 2.2], [-1.55, 0.55, -2.2], [1.55, 0.55, -2.2]].forEach(([x, y, z]) => {
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(x, y, z);
+                wheel.castShadow = true;
+                g.add(wheel);
+            });
+
+            return g;
+        }
+
+        function buildVendor() {
+            const person = buildPerson({
+                skin: new THREE.Color(skinTones[Math.floor(Math.random() * skinTones.length)]),
+                swimColor: new THREE.Color(0xFFFFFF),
+                shirtColor: 0xF7CFE0,
+                hairColor: randomHairColor()
+            });
+            const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.52, 0.22, 10),
+                new THREE.MeshLambertMaterial({ color: 0xFFFFFF }));
+            hat.position.y = 3.5;
+            person.group.add(hat);
+            return person;
+        }
+
+        const truckBody = buildFoodTruck();
+        truckBody.visible = false;
+        scene.add(truckBody);
+        const vendor = buildVendor();
+        vendor.group.position.set(0, 0, -2.5);   // just behind the window, facing out
+        truckBody.add(vendor.group);
+
+        const foodType = itemTypeByName['freshicecream'];
+        const truckFoodMesh = foodType.build();
+        truckFoodMesh.visible = false;
+        scene.add(truckFoodMesh);
+
+        let truckState = 'offMap';   // offMap | drivingIn | parked | drivingOut
+        let truckTimer = TRUCK_SPAWN_MIN + Math.random() * TRUCK_SPAWN_VAR;
+        let truckParkSpot = null;
+        let truckEntryX = 0;
+        let truckFoodTimer = 0;
+        let truckFoodLife = 0;
+        let truckQueuePullTimer = 0;
+        const truckQueue = [];   // humans currently assigned a queue slot
+
+        // The line trails away from the counter (local -z), transformed into world
+        // space by whichever way the truck ended up facing when it parked.
+        function truckQueueDir() {
+            return new THREE.Vector3(0, 0, -1).applyQuaternion(truckBody.quaternion);
+        }
+
+        function truckSlotPosition(i) {
+            const dir = truckQueueDir();
+            const side = new THREE.Vector3(-dir.z, 0, dir.x);
+            const wob = Math.sin(i * 1.7) * 0.6;
+            return {
+                x: truckBody.position.x + dir.x * (2.6 + i * 1.5) + side.x * wob,
+                z: truckBody.position.z + dir.z * (2.6 + i * 1.5) + side.z * wob
+            };
+        }
+
+        function releaseFromQueue(h) {
+            const idx = truckQueue.indexOf(h);
+            if (idx >= 0) truckQueue.splice(idx, 1);
+            h.queue = 'returning';
+            h.queueSlot = -1;
+        }
+
+        // Stealing a hat/sunglasses off someone waiting in line has a chance to kick
+        // off a fight — a bigger, noisier version of Beach Patrol's argument: it
+        // spreads to a few nearby NPCs, buys the truck extra time on the beach, and
+        // can pull a lifeguard or Beach Patrol off their usual route to break it up.
+        function triggerFight(h) {
+            chaos = Math.min(100, chaos + 15);
+            h.fighting = FIGHT_TIME;
+            if (truckState === 'parked') truckTimer += FIGHT_TRUCK_EXTENSION;
+
+            const nearby = humans.filter(o => o !== h).map(o => ({
+                o, d: Math.hypot(o.mesh.position.x - h.mesh.position.x, o.mesh.position.z - h.mesh.position.z)
+            })).filter(e => e.d < FIGHT_RADIUS).sort((a, b) => a.d - b.d).slice(0, FIGHT_MAX_NEARBY);
+            nearby.forEach(e => { e.o.fighting = FIGHT_TIME; });
+
+            // Whoever's close enough gets pulled off their usual duty to break it up.
+            let closestLg = null, closestLgDist = FIGHT_LIFEGUARD_RADIUS;
+            lifeguards.forEach(lg => {
+                const d = Math.hypot(lg.group.position.x - h.mesh.position.x, lg.group.position.z - h.mesh.position.z);
+                if (d < closestLgDist) { closestLgDist = d; closestLg = lg; }
+            });
+            if (closestLg) { closestLg.stun = FIGHT_TIME; closestLg.suspicion = 0; }
+
+            if (patrolState === 'drive' &&
+                Math.hypot(patrolBody.position.x - h.mesh.position.x, patrolBody.position.z - h.mesh.position.z) < FIGHT_PATROL_RADIUS) {
+                patrolState = 'arguing';
+                patrolTimer = FIGHT_TIME;
+            }
+
+            showBanner('A fight breaks out in line!', '#C0392B', 2.2, 3);
+            bumpStat('fightsStarted');
+            unlockAchievement('troublemaker');
+        }
+
+        function tryStealTruckFood() {
+            if (truckState !== 'parked' || !truckFoodMesh.visible) return false;
+            if (seagull.position.distanceTo(truckFoodMesh.position) > 4.5) return false;
+
+            truckFoodMesh.visible = false;
+            truckFoodTimer = TRUCK_FOOD_MIN + TRUCK_FOOD_THEFT_PENALTY + Math.random() * TRUCK_FOOD_VAR;
+
+            const mesh = foodType.build();
+            mesh.position.copy(truckFoodMesh.position);
+            scene.add(mesh);
+            grabAsItem(mesh, foodType, { oneShot: true });
+            showBanner('Snagged fresh off the truck! +' + foodType.pts, '#C0392B', 1.9, 3);
+            bumpStat('foodTruckStolen');
+            unlockAchievement('ice-cream-heist');
+            return true;
+        }
+
+        function updateFoodTruck(dt, time) {
+            // Independent of the truck's own state — anyone still walking home from
+            // the line needs to keep moving even after the truck itself has left.
+            humans.forEach(h => {
+                if (h.queue !== 'returning') return;
+                const dx = h.homeX - h.mesh.position.x, dz = h.homeZ - h.mesh.position.z;
+                const d = Math.hypot(dx, dz);
+                if (d < 1.2) {
+                    h.queue = 'home';
+                    h.mesh.position.set(h.homeX, h.baseY, h.homeZ);
+                    h.mesh.rotation.y = Math.random() * Math.PI * 2;
+                } else {
+                    h.mesh.position.x += (dx / d) * 6 * dt;
+                    h.mesh.position.z += (dz / d) * 6 * dt;
+                    h.mesh.position.y = h.baseY;
+                    h.mesh.rotation.y = Math.atan2(dx, dz);
+                    const cyc = Math.sin(time * 0.022 + h.wobble);
+                    h.legs[0].rotation.x = cyc * 0.5;
+                    h.legs[1].rotation.x = -cyc * 0.5;
+                }
+            });
+
+            if (truckState === 'offMap') {
+                truckTimer -= dt;
+                if (truckTimer <= 0) {
+                    truckParkSpot = TRUCK_PARK_SPOTS[Math.floor(Math.random() * TRUCK_PARK_SPOTS.length)];
+                    truckEntryX = Math.random() < 0.5 ? -220 : 220;
+                    truckBody.position.set(truckEntryX, terrainHeight(truckEntryX, truckParkSpot.z), truckParkSpot.z);
+                    truckBody.rotation.y = truckEntryX < 0 ? Math.PI / 2 : -Math.PI / 2;
+                    truckBody.visible = true;
+                    truckState = 'drivingIn';
+                }
+                return;
+            }
+
+            if (truckState === 'drivingIn') {
+                const dx = truckParkSpot.x - truckBody.position.x;
+                if (Math.abs(dx) < 2) {
+                    truckBody.position.x = truckParkSpot.x;
+                    truckState = 'parked';
+                    truckTimer = TRUCK_SERVE_TIME;
+                    truckFoodTimer = TRUCK_FOOD_MIN + Math.random() * TRUCK_FOOD_VAR;
+                    truckFoodLife = 0;
+                    truckQueuePullTimer = 0;
+                    showBanner('The food truck pulls up!', '#E8577A', 2, 2);
+                } else {
+                    truckBody.position.x += Math.sign(dx) * TRUCK_DRIVE_SPEED * dt;
+                    truckBody.position.z = truckParkSpot.z;
+                    truckBody.position.y = terrainHeight(truckBody.position.x, truckBody.position.z);
+                }
+                return;
+            }
+
+            if (truckState === 'drivingOut') {
+                const exitX = truckEntryX < 0 ? 220 : -220;
+                truckBody.position.x += Math.sign(exitX - truckBody.position.x) * TRUCK_DRIVE_SPEED * dt;
+                truckBody.position.y = terrainHeight(truckBody.position.x, truckBody.position.z);
+                if (Math.abs(exitX - truckBody.position.x) < 2) {
+                    truckBody.visible = false;
+                    truckFoodMesh.visible = false;
+                    truckState = 'offMap';
+                    truckTimer = TRUCK_SPAWN_MIN + Math.random() * TRUCK_SPAWN_VAR;
+                }
+                return;
+            }
+
+            // state === 'parked'
+            truckTimer -= dt;
+            if (truckTimer <= 0) {
+                truckState = 'drivingOut';
+                truckFoodMesh.visible = false;
+                truckQueue.slice().forEach(h => releaseFromQueue(h));
+                return;
+            }
+
+            // Serve a fresh item at the counter every so often, same rhythm as a
+            // fisherman's bite.
+            const counterOffset = new THREE.Vector3(0, 1.35, -3.8).applyQuaternion(truckBody.quaternion);
+            if (truckFoodMesh.visible) {
+                truckFoodLife -= dt;
+                truckFoodMesh.position.set(
+                    truckBody.position.x + counterOffset.x,
+                    truckBody.position.y + counterOffset.y + Math.sin(time * 0.006) * 0.05,
+                    truckBody.position.z + counterOffset.z
+                );
+                if (truckFoodLife <= 0) {
+                    truckFoodMesh.visible = false;
+                    truckFoodTimer = TRUCK_FOOD_MIN + Math.random() * TRUCK_FOOD_VAR;
+                }
+            } else {
+                truckFoodTimer -= dt;
+                if (truckFoodTimer <= 0) {
+                    truckFoodMesh.visible = true;
+                    truckFoodLife = TRUCK_FOOD_LIFE;
+                }
+            }
+
+            // Pull nearby idle beachgoers into the line, one at a time.
+            if (truckQueuePullTimer > 0) truckQueuePullTimer -= dt;
+            if (truckQueue.length < TRUCK_QUEUE_MAX && truckQueuePullTimer <= 0) {
+                for (let i = 0; i < humans.length; i++) {
+                    const h = humans[i];
+                    if (h.queue !== 'home' || h.stun > 0 || h.arguing > 0 || h.fighting > 0 || h.watch !== 'home') continue;
+                    const d = Math.hypot(h.mesh.position.x - truckBody.position.x, h.mesh.position.z - truckBody.position.z);
+                    if (d > TRUCK_QUEUE_PULL_RADIUS) continue;
+                    h.queue = 'toTruck';
+                    h.queueSlot = truckQueue.length;
+                    truckQueue.push(h);
+                    truckQueuePullTimer = TRUCK_QUEUE_PULL_INTERVAL;
+                    break;
+                }
+            }
+
+            // Walk everyone currently in line toward their slot, then stand and wait.
+            truckQueue.slice().forEach(h => {
+                if (h.queue === 'toTruck') {
+                    const slot = truckSlotPosition(h.queueSlot);
+                    const dx = slot.x - h.mesh.position.x, dz = slot.z - h.mesh.position.z;
+                    const d = Math.hypot(dx, dz);
+                    if (d < 1.2) {
+                        h.queue = 'waiting';
+                        h.waitTimer = TRUCK_WAIT_MIN + Math.random() * TRUCK_WAIT_VAR;
+                        h.mesh.rotation.y = Math.atan2(-dx, -dz);
+                    } else {
+                        h.mesh.position.x += (dx / d) * 6 * dt;
+                        h.mesh.position.z += (dz / d) * 6 * dt;
+                        h.mesh.position.y = h.baseY;
+                        h.mesh.rotation.y = Math.atan2(dx, dz);
+                        const cyc = Math.sin(time * 0.022 + h.wobble);
+                        h.legs[0].rotation.x = cyc * 0.5;
+                        h.legs[1].rotation.x = -cyc * 0.5;
+                    }
+                } else if (h.queue === 'waiting') {
+                    h.waitTimer -= dt;
+                    h.legs.forEach(l => { l.rotation.x = 0; });
+                    h.mesh.position.y = h.baseY + Math.max(0, Math.sin(time * 0.01 + h.wobble)) * 0.15;
+                    if (h.waitTimer <= 0) releaseFromQueue(h);
+                }
+            });
         }
 
         // Badges are the one theft that needs no daze or distraction first — the
@@ -4951,6 +5311,7 @@
                 if (carriedItems.length < MAX_CARRY) tryStealPersonalEffects();
                 if (carriedItems.length < MAX_CARRY) tryStealFish();
                 if (carriedItems.length < MAX_CARRY) tryStealBadge();
+                if (carriedItems.length < MAX_CARRY) tryStealTruckFood();
             } else if (carryFullCooldown <= 0) {
                 showBanner("Beak's full — bank your haul!", '#B9770E', 1.4, 1);
                 carryFullCooldown = 3;
@@ -5027,19 +5388,24 @@
 
                 if (h.stun > 0) h.stun -= dt;
                 if (h.arguing > 0) h.arguing -= dt;
+                if (h.fighting > 0) h.fighting -= dt;
                 const dazed = h.stun > 0;
                 const gawking = !dazed && inRaid(h.mesh.position);
                 const rubbernecking = !dazed && (h.watch === 'toShore' || h.watch === 'watching');
-                const arguing = !dazed && !gawking && !rubbernecking && h.arguing > 0;
+                const queueing = !dazed && !gawking && !rubbernecking && (h.queue === 'toTruck' || h.queue === 'waiting');
+                const arguing = !dazed && !gawking && !rubbernecking && !queueing && h.arguing > 0;
+                const fighting = !dazed && !gawking && !rubbernecking && !queueing && !arguing && h.fighting > 0;
                 // A dazed or distracted beachgoer notices nothing, throws nothing and
                 // cannot bust you — that is the whole point of every distraction.
-                h.alert = !dazed && !gawking && !rubbernecking && !arguing && !playerFrozen && dist < detectionRadius;
+                h.alert = !dazed && !gawking && !rubbernecking && !queueing && !arguing && !fighting && !playerFrozen && dist < detectionRadius;
 
-                if (dazed || gawking || rubbernecking || arguing) {
+                if (dazed || gawking || rubbernecking || queueing || arguing || fighting) {
                     h.splat.visible = dazed;
                     h.head.material.color.copy(dazed ? STUN_COLOR : h.skin);
-                    // Watchers are posed by updateSpectacleWatchers; leave them be.
-                    if (!rubbernecking && !arguing) {
+                    // Watchers are posed by updateSpectacleWatchers, and queueing
+                    // NPCs by updateFoodTruck (walking to their slot / waiting in
+                    // place) — leave both alone here.
+                    if (!rubbernecking && !queueing && !arguing && !fighting) {
                         h.arms.forEach(a => { a.rotation.x = -2.3; });
                         h.mesh.rotation.z = Math.sin(time * (dazed ? 0.012 : 0.02) + h.wobble) * 0.18;
                         // Stunned they slump in place; distracted they hop and stare upward.
@@ -5051,6 +5417,12 @@
                         h.mesh.rotation.z = Math.sin(time * 0.03 + h.wobble) * 0.14;
                         h.mesh.position.y = h.baseY;
                         h.mesh.lookAt(patrolBody.position.x, h.mesh.position.y, patrolBody.position.z);
+                    } else if (fighting) {
+                        // Faster, wilder arm-flailing — a real scuffle, not just a
+                        // heated word with the patrol.
+                        h.arms.forEach((a, i) => { a.rotation.x = -1.4 + Math.sin(time * 0.045 + h.wobble + i * 3) * 1.1; });
+                        h.mesh.rotation.z = Math.sin(time * 0.05 + h.wobble) * 0.22;
+                        h.mesh.position.y = h.baseY;
                     }
                 } else {
                     h.splat.visible = false;
@@ -5090,6 +5462,7 @@
             updateSpectacleWatchers(dt, time);
             updateBathers(dt, time);
             updateFishermen(dt, time);
+            updateFoodTruck(dt, time);
             updatePoops(dt);
             updateAbilityUI();
             maybeThrowRock();
@@ -5245,6 +5618,7 @@
             spectacles: 0, netCaptures: 0, sharkDeaths: 0,
             badgesStolen: 0, badgesBanked: 0, argumentsStarted: 0, patrolCatches: 0, perches: 0,
             haulMilestones: 0, fullHauls: 0,
+            foodTruckStolen: 0, fightsStarted: 0,
         }, loadJSON(STATS_KEY, {}));
         function bumpStat(key, amount = 1) {
             stats[key] = (stats[key] || 0) + amount;
@@ -5274,6 +5648,8 @@
             { id: 'put-down',        icon: '🚔', name: 'Put Down',          desc: 'Get caught by Beach Patrol' },
             { id: 'perch',           icon: '🌴', name: 'Master of Disguise', desc: 'Perch for the first time' },
             { id: 'full-haul',       icon: '🎒', name: 'Overstuffed',        desc: 'Bank a full 25-item haul in one trip' },
+            { id: 'ice-cream-heist', icon: '🍦', name: 'Ice Cream Heist',    desc: 'Steal fresh food off the truck' },
+            { id: 'troublemaker',    icon: '🥊', name: 'Troublemaker',       desc: 'Start a fight in the food truck line' },
         ];
         const ACH_KEY = 'beachHeistAchievements';
         const unlockedAchievements = new Set(loadJSON(ACH_KEY, []));
